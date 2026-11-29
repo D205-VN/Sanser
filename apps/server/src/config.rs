@@ -33,6 +33,8 @@ pub struct Config {
     pub request_timeout: Duration,
     pub body_limit_bytes: usize,
     pub general_rate_limit_per_minute: u32,
+    /// Proxies in front of the server whose `X-Forwarded-For` entry is trusted (0 = none).
+    pub trusted_proxy_hops: u8,
     pub login_rate_limit_per_ten_minutes: u32,
     pub device_offline_after: Duration,
     pub pending_session_ttl: Duration,
@@ -217,6 +219,7 @@ impl Config {
             request_timeout: Duration::from_secs(parse_env("REQUEST_TIMEOUT_SECONDS", "15")?),
             body_limit_bytes: parse_env("REQUEST_BODY_LIMIT_BYTES", "262144")?,
             general_rate_limit_per_minute: parse_env("RATE_LIMIT_REQUESTS_PER_MINUTE", "600")?,
+            trusted_proxy_hops: parse_env("TRUSTED_PROXY_HOPS", "0")?,
             login_rate_limit_per_ten_minutes: parse_env("LOGIN_RATE_LIMIT_PER_TEN_MINUTES", "8")?,
             device_offline_after: Duration::from_secs(parse_env(
                 "DEVICE_OFFLINE_AFTER_SECONDS",
@@ -265,6 +268,7 @@ impl Config {
             request_timeout: Duration::from_secs(15),
             body_limit_bytes: 262_144,
             general_rate_limit_per_minute: 10_000,
+            trusted_proxy_hops: 0,
             login_rate_limit_per_ten_minutes: 8,
             device_offline_after: Duration::from_secs(20),
             pending_session_ttl: Duration::from_secs(30),
@@ -343,6 +347,11 @@ impl Config {
         if self.allowed_origins.is_empty() {
             return Err(ConfigError::Invalid(
                 "ALLOWED_ORIGINS must contain at least one explicit origin".into(),
+            ));
+        }
+        if self.trusted_proxy_hops > 3 {
+            return Err(ConfigError::Invalid(
+                "TRUSTED_PROXY_HOPS must be between 0 and 3".into(),
             ));
         }
         if self.general_rate_limit_per_minute == 0 || self.login_rate_limit_per_ten_minutes == 0 {

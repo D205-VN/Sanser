@@ -932,6 +932,13 @@ pub async fn heartbeat(
         }
         violations.push((violation.kind, clean_detail(&violation.detail, 200)));
     }
+    // Checked before anything is stored: failing after the violations were
+    // written would make the student send them again and miss this answer.
+    // A refused picture is simply not shown.
+    let screenshot = request
+        .screenshot
+        .as_deref()
+        .and_then(|value| checked_screenshot(value).ok());
     let foreground = request
         .foreground_app
         .as_deref()
@@ -968,8 +975,7 @@ pub async fn heartbeat(
         .exam_live
         .allow_seat(&member_id, &auth.user_id, &current.room_id)
         .await;
-    if let Some(screenshot) = request.screenshot.as_deref() {
-        let screenshot = checked_screenshot(screenshot)?;
+    if let Some(screenshot) = screenshot {
         state
             .exam_live
             .put_screen(&member_id, &current.room_id, screenshot, now)

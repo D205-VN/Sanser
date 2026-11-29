@@ -260,6 +260,16 @@ async fn attempt(state: &AppState, challenge_token: &str, code: &str) -> Result<
     let Some(user_id) = user_id.filter(|_| code_matches(state, &digest, &code, &stored)) else {
         return Err(invalid_code());
     };
+    // Only wrong codes use up attempts: the app checks the right code once on
+    // its own and again with the new password, and a fifth try that was right
+    // must not then answer "expired".
+    sqlx::query(
+        "UPDATE email_challenges SET attempts = attempts - 1 WHERE digest = $1 AND attempts > 0",
+    )
+    .bind(&digest)
+    .execute(&state.pool)
+    .await
+    .map_err(AppError::from_db)?;
     Ok(Attempt {
         digest,
         now,

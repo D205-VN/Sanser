@@ -8,7 +8,8 @@
   import GuestConnect from '../components/GuestConnect.svelte';
   import type { RuntimeStatus } from '../lib/types';
 
-  let { runtime }: { runtime?: RuntimeStatus } = $props();
+  /** `update` is set while a newer Sanser is available; it shares the corner with the language switch. */
+  let { runtime, update }: { runtime?: RuntimeStatus; update?: { checking: boolean; install: () => void } } = $props();
   let guestMode = $state(false);
   let emailCode = $state('');
   let resendMessage = $state<string | null>(null);
@@ -156,7 +157,11 @@
 </script>
 
 <main class="welcome welcome-simple">
-  <div class="welcome-language"><LanguageToggle /></div>
+  <div class="welcome-corner">
+    <LanguageToggle />
+    <!-- Same button, same place as in the signed-in title bar: rightmost, primary. -->
+    {#if update}<button class="button small primary" type="button" disabled={update.checking} onclick={update.install}>{update.checking ? $t('Checking…') : $t('Update')}</button>{/if}
+  </div>
   <section class="welcome-panel" aria-label={$t('Account access')}>
     {#if $session.emailCode}
     <form class="auth-card" onsubmit={verifyEmailCode}>
@@ -262,6 +267,7 @@
 </main>
 
 <style>
-  .welcome-language { position: absolute; top: 16px; right: 16px; z-index: 2; }
+  /* One row, so the update button and the language switch never overlap. */
+  .welcome-corner { position: absolute; top: 16px; right: 16px; z-index: 2; display: flex; align-items: center; gap: 8px; }
   .forgot-password { align-self: flex-end; margin-top: 4px; }
 </style>

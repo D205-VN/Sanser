@@ -311,8 +311,27 @@ impl Service {
 fn invalid(message: &str) -> TransferError {
     TransferError::InvalidRequest(message.into())
 }
+/// Windows device names: `NUL.txt` written in Downloads goes to the null
+/// device (the transfer "succeeds" and no file exists) and `CON` to the
+/// console. Refused on every platform, since the receiver may be Windows.
+fn windows_device_name(name: &str) -> bool {
+    let stem = name
+        .split('.')
+        .next()
+        .unwrap_or(name)
+        .trim_end()
+        .to_ascii_uppercase();
+    matches!(
+        stem.as_str(),
+        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+    ) || ((stem.starts_with("COM") || stem.starts_with("LPT"))
+        && stem.len() == 4
+        && stem.as_bytes()[3].is_ascii_digit()
+        && stem.as_bytes()[3] != b'0')
+}
 fn safe_name(name: &str) -> bool {
-    !name.is_empty()
+    !windows_device_name(name)
+        && !name.is_empty()
         && name.len() <= 180
         && name.trim() == name
         && !name.ends_with('.')
@@ -991,6 +1010,12 @@ mod tests {
             "trailing.",
             " x",
             "",
+            "NUL",
+            "nul.txt",
+            "Con.tar.gz",
+            "COM1",
+            "lpt9.log",
+            "AUX .txt",
         ] {
             assert!(!safe_name(name));
             let mut body = 1_u64.to_be_bytes().to_vec();
@@ -998,6 +1023,9 @@ mod tests {
             receiver.receive(&packet(1, Uuid::new_v4(), &body));
             assert!(receiver.view.incoming.is_none());
             while wire.try_recv().is_ok() {}
+        }
+        for fine in ["console.txt", "COM10.txt", "com0", "null.txt", "report.CON"] {
+            assert!(safe_name(fine), "{fine}");
         }
         assert!(receiver.offer("large.txt".into(), MAX_FILE + 1).is_err());
         assert!(

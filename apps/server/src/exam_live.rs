@@ -34,12 +34,29 @@ struct SeatPass {
     until: Instant,
 }
 
-#[derive(Default)]
 pub struct ExamLive {
     screens: Mutex<HashMap<String, Screen>>,
     watched: Mutex<HashMap<String, Instant>>,
     seats: Mutex<HashMap<String, SeatPass>>,
     next_seq: AtomicU64,
+}
+
+impl Default for ExamLive {
+    /// Sequence numbers start at the current time in microseconds, so they
+    /// keep growing across a server restart: a supervisor still holding
+    /// `?after=<seq>` from before a redeploy would otherwise see no screens
+    /// until the new counter caught up, which can take most of an exam.
+    fn default() -> Self {
+        let start = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |elapsed| u64::try_from(elapsed.as_micros()).unwrap_or(0));
+        Self {
+            screens: Mutex::default(),
+            watched: Mutex::default(),
+            seats: Mutex::default(),
+            next_seq: AtomicU64::new(start),
+        }
+    }
 }
 
 impl ExamLive {
@@ -203,6 +220,23 @@ mod tests {
                 .await
                 .is_empty()
         );
+    }
+
+    #[tokio::test]
+    async fn sequence_numbers_keep_growing_after_a_restart() {
+        let before = ExamLive::default();
+        for _ in 0..50 {
+            before.put_screen("a", "room-1", "A".into(), 100).await;
+        }
+        let seen = before.room_screens_after("room-1", 0).await[0].1.seq;
+        // A redeploy: a new process, the supervisor still asks after `seen`.
+        tokio::time::sleep(Duration::from_millis(2)).await;
+        let after = ExamLive::default();
+        after.put_screen("a", "room-1", "B".into(), 101).await;
+        let fresh = after.room_screens_after("room-1", seen).await;
+        assert_eq!(fresh.len(), 1);
+        // The supervisor app reads seq as a JavaScript number.
+        assert!(fresh[0].1.seq < (1_u64 << 53));
     }
 
     #[tokio::test]

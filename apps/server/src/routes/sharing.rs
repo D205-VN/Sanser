@@ -148,14 +148,7 @@ pub async fn create(
     ensure_role(&host, "host")?;
     super::sessions::ensure_device_online(&state, &host)?;
     let mut tx = state.pool.begin().await.map_err(AppError::from_db)?;
-    sqlx::query("SELECT id FROM devices WHERE id=$1 AND user_id=$2 FOR UPDATE")
-        .bind(&host_id)
-        .bind(&auth.user_id)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(AppError::from_db)?;
-    let busy = sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM sharing_groups WHERE host_device_id=$1 AND state IN ('preparing','active')) OR EXISTS(SELECT 1 FROM connection_sessions WHERE state IN ('pending','accepted') AND (host_device_id=$1 OR requester_device_id=$1)) OR EXISTS(SELECT 1 FROM sharing_members WHERE viewer_device_id=$1 AND state IN ('invited','accepted'))")
-        .bind(&host_id).fetch_one(&mut *tx).await.map_err(AppError::from_db)?;
+    let busy = devices::computers_busy(&mut tx, &auth.user_id, &[&host_id], true).await?;
     if busy {
         return Err(AppError::Conflict(
             "host already has an active session or sharing group".into(),
@@ -207,14 +200,7 @@ pub async fn invite(
     {
         return Err(AppError::Conflict("sharing group has stopped".into()));
     }
-    sqlx::query("SELECT id FROM devices WHERE id=$1 AND user_id=$2 FOR UPDATE")
-        .bind(&viewer_id)
-        .bind(&auth.user_id)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(AppError::from_db)?;
-    let busy = sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM sharing_members WHERE viewer_device_id=$1 AND state IN ('invited','accepted')) OR EXISTS(SELECT 1 FROM connection_sessions WHERE state IN ('pending','accepted') AND (host_device_id=$1 OR requester_device_id=$1)) OR EXISTS(SELECT 1 FROM sharing_groups WHERE host_device_id=$1 AND state IN ('preparing','active'))")
-        .bind(&viewer_id).fetch_one(&mut *tx).await.map_err(AppError::from_db)?;
+    let busy = devices::computers_busy(&mut tx, &auth.user_id, &[&viewer_id], true).await?;
     if busy {
         return Err(AppError::Conflict(
             "viewer already has an active session or invitation".into(),
@@ -302,14 +288,8 @@ pub async fn respond(
     }
     let now = now_unix();
     let session_id = if request.accept {
-        sqlx::query("SELECT id FROM devices WHERE id=$1 AND user_id=$2 FOR UPDATE")
-            .bind(&viewer_id)
-            .bind(&auth.user_id)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(AppError::from_db)?;
-        let busy=sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM connection_sessions WHERE user_id=$1 AND state IN ('pending','accepted') AND (requester_device_id=$2 OR host_device_id=$2))")
-            .bind(&auth.user_id).bind(&viewer_id).fetch_one(&mut *tx).await.map_err(AppError::from_db)?;
+        // Its own invitation is a sharing seat, so seats are not counted here.
+        let busy = devices::computers_busy(&mut tx, &auth.user_id, &[&viewer_id], false).await?;
         if busy {
             return Err(AppError::Conflict(
                 "viewer already has an active media session".into(),

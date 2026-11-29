@@ -272,8 +272,7 @@
 {:else if $session.mode === 'guest'}
   <GuestSession {runtime} />
 {:else if $session.mode === 'signedOut'}
-  {#if updateAvailable}<div class="welcome-update"><button class="button small ghost" disabled={updateChecking} onclick={() => updater?.checkForUpdates()}>{updateChecking ? $t('Checking…') : $t('Update')}</button></div>{/if}
-  <Welcome {runtime} />
+  <Welcome {runtime} update={updateAvailable ? { checking: updateChecking, install: () => updater?.checkForUpdates() } : undefined} />
 {:else if studentLocked || $examSeat.finished}
   <ExamLockScreen />
 {:else}
@@ -320,7 +319,6 @@
 <Updater bind:this={updater} bind:checking={updateChecking} onAvailabilityChange={(available: boolean) => { updateAvailable = available; }} />
 
 <style>
-  .welcome-update { position: fixed; top: 16px; right: 20px; z-index: 10; }
   .sharing-indicator { display: inline-flex; align-items: center; gap: 10px; color: var(--accent); font-size: 14px; }
   .sharing-invitation { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
   .sharing-invitation p { margin: 6px 0 0; }

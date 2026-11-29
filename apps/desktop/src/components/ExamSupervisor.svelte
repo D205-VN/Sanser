@@ -59,6 +59,8 @@
     const client = session.client();
     if (!client) return;
     room = await client.examRoom(id);
+    // A student opened in another room must not keep being watched.
+    focused = null;
     screens = {};
     screensSince = 0;
     screensAfter = undefined;
@@ -120,6 +122,7 @@
     busy = true; error = null;
     try {
       room = await client.createExamRoom(title.trim(), allowed, blockAi, hours);
+      focused = null;
       screens = {};
       screensSince = 0;
       screensAfter = undefined;

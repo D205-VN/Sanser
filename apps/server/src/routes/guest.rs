@@ -29,6 +29,7 @@ use crate::{
         ACCESS_PREFIX, AuthContext, audit, clean_label, hash_guest_password, new_token,
         token_digest, verify_password,
     },
+    client_address::client_ip,
     config::PROTOCOL_VERSION,
     error::{ApiJson, AppError},
     events,
@@ -137,19 +138,25 @@ pub struct RedeemResponse {
     session: ConnectionSession,
 }
 
-/// The peer address as the server sees it (a proxy address behind a proxy).
+/// The client address, read through the trusted proxies (see client_address).
 pub struct ClientAddress(String);
 
-impl<S: Send + Sync> FromRequestParts<S> for ClientAddress {
+impl FromRequestParts<AppState> for ClientAddress {
     type Rejection = AppError;
 
-    async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
-        Ok(Self(
-            parts
-                .extensions
-                .get::<ConnectInfo<SocketAddr>>()
-                .map_or_else(|| "local".to_owned(), |address| address.0.ip().to_string()),
-        ))
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> Result<Self, Self::Rejection> {
+        let peer = parts
+            .extensions
+            .get::<ConnectInfo<SocketAddr>>()
+            .map(|address| address.0);
+        Ok(Self(client_ip(
+            &parts.headers,
+            peer,
+            state.config.trusted_proxy_hops,
+        )))
     }
 }
 
@@ -666,22 +673,9 @@ async fn host_is_free(
     user_id: &str,
     host_id: &str,
 ) -> Result<(), AppError> {
-    sqlx::query("SELECT id FROM devices WHERE id = $1 AND user_id = $2 FOR NO KEY UPDATE")
-        .bind(host_id)
-        .bind(user_id)
-        .execute(&mut **tx)
-        .await
-        .map_err(AppError::from_db)?;
-    let busy = sqlx::query_scalar::<_, bool>(
-        "SELECT EXISTS(SELECT 1 FROM connection_sessions WHERE user_id = $1 AND host_device_id = $2 \
-                       AND state IN ('pending', 'accepted')) \
-             OR EXISTS(SELECT 1 FROM sharing_groups WHERE host_device_id = $2 AND state IN ('preparing', 'active'))",
-    )
-    .bind(user_id)
-    .bind(host_id)
-    .fetch_one(&mut **tx)
-    .await
-    .map_err(AppError::from_db)?;
+    // Busy as a host, and also while this computer views another one
+    // through its other record: A → B → C chains are not supported.
+    let busy = devices::computers_busy(tx, user_id, &[host_id], true).await?;
     if busy {
         return Err(AppError::Conflict(
             "The host computer is busy with another session. Try again when it is free.".into(),

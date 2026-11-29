@@ -19,6 +19,12 @@ use crate::{
 
 pub(crate) const ACCESS_PREFIX: &str = "sn2_a_";
 const REFRESH_PREFIX: &str = "sn2_r_";
+/// A refresh token used again this soon after its rotation is taken as the
+/// same app retrying (its answer was lost to a timeout, a cold start or a
+/// dropped connection), not as a stolen copy, as long as the token it was
+/// replaced by has never been used. Without this a lost answer signs the
+/// user out.
+const REFRESH_RETRY_SECONDS: i64 = 60;
 pub const SESSION_IDLE_SECONDS: i64 = 7 * 24 * 60 * 60;
 
 fn session_is_active(last_seen_at: i64, now: i64) -> bool {
@@ -413,7 +419,7 @@ pub async fn rotate_refresh_token(
     let now = now_unix();
     let mut transaction = state.pool.begin().await.map_err(AppError::from_db)?;
     let row = sqlx::query(
-        "SELECT r.auth_session_id, r.expires_at, r.revoked_at, r.rotated_at, \
+        "SELECT r.auth_session_id, r.expires_at, r.revoked_at, r.rotated_at, r.replaced_by_digest, \
                 s.user_id, s.revoked_at AS session_revoked_at, s.expires_at AS session_expires_at, s.last_seen_at, s.scope, \
                 u.email, u.display_name, u.created_at \
          FROM refresh_tokens r \
@@ -439,7 +445,33 @@ pub async fn rotate_refresh_token(
         .try_get("session_expires_at")
         .map_err(AppError::from_db)?;
 
-    if token_revoked.is_some() || rotated_at.is_some() {
+    let retry = match (rotated_at, token_revoked) {
+        (Some(rotated), Some(revoked))
+            if rotated == revoked && now - rotated <= REFRESH_RETRY_SECONDS =>
+        {
+            let replaced_by: Option<String> = row
+                .try_get("replaced_by_digest")
+                .map_err(AppError::from_db)?;
+            // The replacement is only given up when nobody ever used it.
+            match replaced_by {
+                Some(replacement) => sqlx::query(
+                    "UPDATE refresh_tokens SET revoked_at = $1 \
+                     WHERE digest = $2 AND auth_session_id = $3 AND revoked_at IS NULL AND rotated_at IS NULL",
+                )
+                .bind(now)
+                .bind(&replacement)
+                .bind(&auth_session_id)
+                .execute(&mut *transaction)
+                .await
+                .map_err(AppError::from_db)?
+                .rows_affected()
+                    == 1,
+                None => false,
+            }
+        }
+        _ => false,
+    };
+    if !retry && (token_revoked.is_some() || rotated_at.is_some()) {
         revoke_session_in_transaction(&mut transaction, &auth_session_id, now).await?;
         transaction.commit().await.map_err(AppError::from_db)?;
         tracing::warn!(auth_session_id = %auth_session_id, "refresh token reuse detected; session revoked");
@@ -467,12 +499,13 @@ pub async fn rotate_refresh_token(
 
     let rotated = sqlx::query(
         "UPDATE refresh_tokens SET revoked_at = $1, rotated_at = $2, replaced_by_digest = $3 \
-         WHERE digest = $4 AND revoked_at IS NULL AND rotated_at IS NULL",
+         WHERE digest = $4 AND (($5 AND rotated_at IS NOT NULL) OR (revoked_at IS NULL AND rotated_at IS NULL))",
     )
     .bind(now)
     .bind(now)
     .bind(&new_refresh_digest)
     .bind(&old_digest)
+    .bind(retry)
     .execute(&mut *transaction)
     .await
     .map_err(AppError::from_db)?;

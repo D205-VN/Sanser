@@ -527,6 +527,45 @@ async fn signing_out_another_computer_forgets_it() {
 
 #[tokio::test]
 #[ignore = "requires a dedicated TEST_DATABASE_URL; run explicitly with --ignored"]
+async fn a_right_reset_code_on_the_last_try_still_resets_the_password() {
+    let (server, outbox) = TestServer::with_email().await;
+    signup_verified(&server, &outbox, "last-try@example.com").await;
+    let (status, body) = server
+        .post(
+            "/api/v2/auth/password/forgot",
+            json!({"email": "last-try@example.com", "deviceName": "Phone", "platform": "test", "installationId": OTHER_INSTALLATION}),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    let challenge = body["challengeToken"].as_str().unwrap().to_owned();
+    let code = last_code(&outbox, "last-try@example.com").await;
+    let wrong = if code == "000000" { "111111" } else { "000000" };
+    let check = |code: &str| {
+        server.post(
+            "/api/v2/auth/password/check",
+            json!({"challengeToken": challenge, "code": code}),
+            None,
+        )
+    };
+    for _ in 0..4 {
+        assert_eq!(check(wrong).await.0, StatusCode::UNPROCESSABLE_ENTITY);
+    }
+    // Fifth try is right; the app then sends it again with the new password.
+    assert_eq!(check(&code).await.0, StatusCode::NO_CONTENT);
+    let (status, tokens) = server
+        .post(
+            "/api/v2/auth/password/reset",
+            json!({"challengeToken": challenge, "code": code, "newPassword": "BrandNewPass456"}),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{tokens}");
+    server.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires a dedicated TEST_DATABASE_URL; run explicitly with --ignored"]
 async fn forgot_password_resets_with_the_emailed_code_and_signs_out_everywhere() {
     const NEW_PASSWORD: &str = "BrandNewPass456";
     let (server, outbox) = TestServer::with_email().await;
@@ -1141,6 +1180,75 @@ async fn guest_token_is_scoped_to_one_session_and_needs_an_explicit_accept() {
         .get("/api/v2/account/sessions", &fixture.host_access)
         .await;
     assert_eq!(logins.as_array().unwrap().len(), 1);
+    server.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires a dedicated TEST_DATABASE_URL; run explicitly with --ignored"]
+async fn a_computer_viewing_another_one_cannot_be_joined() {
+    // A hosts; computer B views A from its client record; C (another computer
+    // of the same account, or a guest) tries B's host record: no A → B → C.
+    let server = TestServer::new(true).await;
+    let b = host_fixture(&server, "chain@example.test").await;
+    let register = |id: &str, role: &str, computer: Option<&str>, address: &str| {
+        server.post(
+            "/api/v2/devices/register",
+            json!({
+                "id": id, "name": format!("{role} {address}"),
+                // Windows hosts, Mac clients: a pair every engine supports.
+                "platform": if role == "host" { "windows-x86_64" } else { "macos-aarch64" },
+                "deviceRole": role, "routeAddress": address, "computerId": computer,
+                "nativeTransport": true, "webrtc": true, "codecs": ["h264"]
+            }),
+            Some(&b.host_access),
+        )
+    };
+    let b_computer = Uuid::new_v4().to_string();
+    // Re-register B's host record with its computer id, then its client record.
+    let (status, body) = register(&b.host_device, "host", Some(&b_computer), "192.168.1.30").await;
+    assert!(status.is_success(), "{status} {body}");
+    let b_client = Uuid::new_v4().to_string();
+    let (status, body) = register(&b_client, "client", Some(&b_computer), "192.168.1.30").await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let a_host = Uuid::new_v4().to_string();
+    let (status, body) = register(&a_host, "host", None, "192.168.1.31").await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let c_client = Uuid::new_v4().to_string();
+    let (status, body) = register(&c_client, "client", None, "192.168.1.32").await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let connect = |requester: &str, host: &str| {
+        server.post(
+            "/api/v2/sessions",
+            json!({"hostDeviceId": host, "requesterDeviceId": requester}),
+            Some(&b.host_access),
+        )
+    };
+    let (status, session) = connect(&b_client, &a_host).await;
+    assert_eq!(status, StatusCode::CREATED, "{session}");
+    // C to B while B views A: refused.
+    let (status, body) = connect(&c_client, &b.host_device).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    // A guest code for B: refused too, and the code is not burned.
+    let grant = create_grant(&server, &b).await;
+    let password = grant["password"].as_str().unwrap().to_owned();
+    let (status, body) = redeem(&server, &grant, &password).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    let (status, _) = server
+        .post(
+            &format!(
+                "/api/v2/sessions/{}/disconnect",
+                session["id"].as_str().unwrap()
+            ),
+            json!({}),
+            Some(&b.host_access),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, body) = redeem(&server, &grant, &password).await;
+    assert!(status.is_success(), "{status} {body}");
+    // And the other way: while a guest is on B, B cannot go and view A.
+    let (status, body) = connect(&b_client, &a_host).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
     server.close().await;
 }
 

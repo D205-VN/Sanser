@@ -41,5 +41,9 @@ services:
         value: auto
       - key: STUN_URLS
         value: "stun:stun.l.google.com:19302"
+      # Render's proxy appends the client address to X-Forwarded-For; per-address
+      # rate limits read that entry instead of the proxy's own address.
+      - key: TRUSTED_PROXY_HOPS
+        value: "1"
       - key: RUST_LOG
         value: "sanser_server=info,tower_http=info"

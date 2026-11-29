@@ -1,5 +1,6 @@
 pub mod advisor_probe;
 pub mod auth;
+mod client_address;
 pub mod config;
 pub mod db;
 pub mod error;

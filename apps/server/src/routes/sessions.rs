@@ -222,47 +222,32 @@ pub async fn create(
     // by an independent INSERT allowed two concurrent requests to create
     // overlapping active sessions before either row became visible.
     let mut transaction = state.pool.begin().await.map_err(AppError::from_db)?;
-    let locked_devices = sqlx::query_scalar::<_, String>(
-        "SELECT id FROM devices WHERE user_id = $1 AND id IN ($2, $3) \
-         ORDER BY id FOR NO KEY UPDATE",
+    // Locks every record of both computers, then checks the computers as a
+    // whole: a computer viewing another one is not free to be viewed itself.
+    let busy = devices::computers_busy(
+        &mut transaction,
+        &auth.user_id,
+        &[&requester_id, &host_id],
+        true,
+    )
+    .await?;
+    let present = sqlx::query_scalar::<_, i64>(
+        "SELECT COUNT(*) FROM devices WHERE user_id = $1 AND id IN ($2, $3)",
     )
     .bind(&auth.user_id)
-    .bind(&requester_id)
-    .bind(&host_id)
-    .fetch_all(&mut *transaction)
-    .await
-    .map_err(AppError::from_db)?;
-    if locked_devices.len() != 2 {
-        return Err(AppError::Conflict(
-            "one of the session devices changed while the request was being created".into(),
-        ));
-    }
-
-    let active = sqlx::query_scalar::<_, i64>(
-        "SELECT COUNT(*) FROM connection_sessions WHERE user_id = $1 \
-         AND state IN ('pending', 'accepted') \
-         AND (requester_device_id IN ($2, $3) OR host_device_id IN ($4, $5))",
-    )
-    .bind(&auth.user_id)
-    .bind(&requester_id)
-    .bind(&host_id)
     .bind(&requester_id)
     .bind(&host_id)
     .fetch_one(&mut *transaction)
     .await
     .map_err(AppError::from_db)?;
-    if active > 0 {
+    if present != 2 {
         return Err(AppError::Conflict(
-            "one of the devices already has an active session".into(),
+            "one of the session devices changed while the request was being created".into(),
         ));
     }
-    let reserved = sqlx::query_scalar::<_, bool>(
-        "SELECT EXISTS(SELECT 1 FROM sharing_members WHERE viewer_device_id IN ($1,$2) AND state IN ('invited','accepted')) \
-         OR EXISTS(SELECT 1 FROM sharing_groups WHERE host_device_id IN ($1,$2) AND state IN ('preparing','active'))",
-    ).bind(&host_id).bind(&requester_id).fetch_one(&mut *transaction).await.map_err(AppError::from_db)?;
-    if reserved {
+    if busy {
         return Err(AppError::Conflict(
-            "one of the devices is reserved for a sharing group".into(),
+            "one of the devices already has an active session".into(),
         ));
     }
 

@@ -1090,6 +1090,81 @@ async fn authentication_expires_after_seven_idle_days_and_activity_renews_it() {
 
 #[tokio::test]
 #[ignore = "requires a dedicated TEST_DATABASE_URL; run explicitly with --ignored"]
+async fn a_lost_refresh_answer_can_be_retried_but_a_used_token_cannot() {
+    let Some(server) = TestServer::new().await else {
+        return;
+    };
+    let registered = server.register("refresh-retry@example.test").await;
+    let old = registered["refreshToken"].as_str().expect("refresh token");
+    let refresh = |token: &str| json!({"refreshToken": token});
+    // The first answer never reaches the app (timeout, cold start).
+    let (status, lost, _) = server
+        .request(
+            Method::POST,
+            "/api/v2/auth/refresh",
+            Some(refresh(old)),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{lost}");
+    // The app retries with the token it still has: not a theft.
+    let (status, retried, _) = server
+        .request(
+            Method::POST,
+            "/api/v2/auth/refresh",
+            Some(refresh(old)),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{retried}");
+    let access = retried["accessToken"].as_str().expect("access");
+    assert_eq!(
+        server
+            .request(Method::GET, "/api/v2/account", None, Some(access))
+            .await
+            .0,
+        StatusCode::OK
+    );
+    // The answer that was lost is worth nothing now.
+    let lost_refresh = lost["refreshToken"].as_str().expect("lost refresh");
+    let current = retried["refreshToken"].as_str().expect("current refresh");
+    let (status, next, _) = server
+        .request(
+            Method::POST,
+            "/api/v2/auth/refresh",
+            Some(refresh(current)),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{next}");
+    // Once the newer token was used, the old one again means a stolen copy:
+    // the whole sign-in ends.
+    let (status, _, _) = server
+        .request(
+            Method::POST,
+            "/api/v2/auth/refresh",
+            Some(refresh(old)),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let newest = next["refreshToken"].as_str().expect("newest");
+    for token in [newest, lost_refresh] {
+        let (status, _, _) = server
+            .request(
+                Method::POST,
+                "/api/v2/auth/refresh",
+                Some(refresh(token)),
+                None,
+            )
+            .await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+    }
+    server.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires a dedicated TEST_DATABASE_URL; run explicitly with --ignored"]
 async fn auth_tokens_are_hashed_rotated_expired_and_revoked() {
     let Some(server) = TestServer::new().await else {
         return;
@@ -2699,6 +2774,57 @@ async fn exam_rooms_lock_students_until_the_supervisor_ends_them() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(screens[0]["jpegBase64"], jpeg.as_str());
     assert_eq!(screens[0]["memberId"], member.as_str());
+
+    // Deleting the exam computer from another device would erase the seat
+    // and its violations, and unlock the computer at its next start.
+    let (status, body, _) = server
+        .request(
+            Method::DELETE,
+            &format!("/api/v2/devices/{device}"),
+            None,
+            Some(&student),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+
+    // A picture the server refuses must not fail the heartbeat after its
+    // violations were stored: the student would send them again (counted
+    // twice) and would not get the supervisor's decisions.
+    let (status, body, _) = server
+        .request(
+            Method::POST,
+            &path,
+            Some(heartbeat(
+                json!([{"kind": "left-app", "detail": "Safari"}]),
+                Some(STANDARD.encode(b"not a jpeg")),
+            )),
+            Some(&student),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["memberState"], "active");
+    let (_, detail, _) = server
+        .request(
+            Method::GET,
+            &format!("/api/v2/exams/{room_id}"),
+            None,
+            Some(&teacher),
+        )
+        .await;
+    assert_eq!(detail["members"][0]["violationCount"], 2);
+    let (_, screens, _) = server
+        .request(
+            Method::GET,
+            &format!("/api/v2/exams/{room_id}/screens?since=0"),
+            None,
+            Some(&teacher),
+        )
+        .await;
+    assert_eq!(
+        screens[0]["jpegBase64"],
+        jpeg.as_str(),
+        "the refused picture is not shown"
+    );
 
     // Watching closely speeds the student up; pausing reaches them on the next heartbeat.
     let action = format!("/api/v2/exams/{room_id}/members/{member}/action");

@@ -8,7 +8,7 @@ use axum::{
 };
 use uuid::Uuid;
 
-use crate::{error::AppError, state::AppState};
+use crate::{client_address::client_ip, error::AppError, state::AppState};
 
 pub static REQUEST_ID_HEADER: HeaderName = HeaderName::from_static("x-request-id");
 
@@ -39,10 +39,11 @@ pub async fn rate_limit(State(state): State<AppState>, request: Request, next: N
     if exam_heartbeat(request.uri().path()) || exam_screens(request.uri().path()) {
         return next.run(request).await;
     }
-    let key = request
+    let peer = request
         .extensions()
         .get::<ConnectInfo<SocketAddr>>()
-        .map_or_else(|| "local".to_owned(), |address| address.0.ip().to_string());
+        .map(|address| address.0);
+    let key = client_ip(request.headers(), peer, state.config.trusted_proxy_hops);
     if !state.general_limiter.check(key).await {
         return AppError::RateLimited.into_response();
     }

@@ -572,6 +572,24 @@ pub async fn remove(
             "disconnect active sessions before deleting this device".into(),
         ));
     }
+    // Deleting the computer would also delete its exam seat and violations:
+    // the supervisor would see the student vanish and a restart would unlock it.
+    let in_exam = sqlx::query_scalar::<_, i64>(
+        "SELECT COUNT(*) FROM exam_members m JOIN exam_rooms r ON r.id = m.room_id \
+         WHERE m.device_id = $1 AND m.user_id = $2 AND m.state <> 'removed' \
+         AND r.state = 'open' AND r.expires_at > $3",
+    )
+    .bind(&id)
+    .bind(&auth.user_id)
+    .bind(now_unix())
+    .fetch_one(&state.pool)
+    .await
+    .map_err(AppError::from_db)?;
+    if in_exam > 0 {
+        return Err(AppError::Conflict(
+            "this computer is taking an exam; it can be deleted after the exam ends".into(),
+        ));
+    }
     sqlx::query("DELETE FROM devices WHERE id = $1 AND user_id = $2")
         .bind(&id)
         .bind(&auth.user_id)
@@ -600,6 +618,58 @@ pub async fn remove(
 
 /// An account device. Guest devices are invisible here, so no account-scoped
 /// device, sharing or session-creation path can act on them.
+/// SQL for every device record of the same computers as the given ids.
+/// Sanser registers one computer twice (a host record it is reached at and a
+/// client record it connects from, sharing `computer_id`); being busy is a
+/// property of the computer, so A → B → C chains cannot form through B's
+/// other record. `user` and `ids` are placeholders such as `$1` and `$2`
+/// (`ids` a text array).
+pub(crate) fn same_computers(user: &str, ids: &str) -> String {
+    format!(
+        "SELECT d.id FROM devices d WHERE d.user_id = {user} AND (d.id = ANY({ids}) \
+         OR d.computer_id IN (SELECT c.computer_id FROM devices c WHERE c.user_id = {user} \
+         AND c.id = ANY({ids}) AND c.computer_id IS NOT NULL))"
+    )
+}
+
+/// Locks the device records of these computers (in id order, so two
+/// requests never wait on each other) and says whether any of them is in a
+/// remote session, hosts a sharing group or holds a sharing seat.
+pub(crate) async fn computers_busy(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    user_id: &str,
+    ids: &[&str],
+    include_sharing_seats: bool,
+) -> Result<bool, AppError> {
+    let ids: Vec<String> = ids.iter().map(|id| (*id).to_owned()).collect();
+    let records = same_computers("$1", "$2");
+    sqlx::query(&format!(
+        "SELECT id FROM devices WHERE id IN ({records}) ORDER BY id FOR NO KEY UPDATE"
+    ))
+    .bind(user_id)
+    .bind(&ids)
+    .execute(&mut **transaction)
+    .await
+    .map_err(AppError::from_db)?;
+    let seats = if include_sharing_seats {
+        format!(
+            " OR EXISTS(SELECT 1 FROM sharing_members WHERE viewer_device_id IN ({records}) AND state IN ('invited','accepted'))"
+        )
+    } else {
+        String::new()
+    };
+    sqlx::query_scalar::<_, bool>(&format!(
+        "SELECT EXISTS(SELECT 1 FROM connection_sessions WHERE user_id = $1 AND state IN ('pending','accepted') \
+         AND (requester_device_id IN ({records}) OR host_device_id IN ({records}))) \
+         OR EXISTS(SELECT 1 FROM sharing_groups WHERE host_device_id IN ({records}) AND state IN ('preparing','active')){seats}"
+    ))
+    .bind(user_id)
+    .bind(&ids)
+    .fetch_one(&mut **transaction)
+    .await
+    .map_err(AppError::from_db)
+}
+
 pub(crate) async fn fetch_owned(
     state: &AppState,
     user_id: &str,
