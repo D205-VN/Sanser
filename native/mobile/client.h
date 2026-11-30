@@ -22,6 +22,11 @@ typedef struct {
 typedef struct SanserMobileClient SanserMobileClient;
 SanserMobileClient *sanser_mobile_create(const char *peer,uint16_t port,const char *token,
   int control,int sharing,const char *viewer,SanserMobileCallbacks callbacks);
+// Same, with the desktop "competitive" profile when ultra_low_latency is set:
+// shorter jitter wait, faster keyframe/input retries and a 5 s silence timeout.
+// Smoother on a good network, more stutter on weak Wi-Fi.
+SanserMobileClient *sanser_mobile_create_ex(const char *peer,uint16_t port,const char *token,
+  int control,int sharing,const char *viewer,int ultra_low_latency,SanserMobileCallbacks callbacks);
 void sanser_mobile_video_limit(SanserMobileClient *client,uint32_t bitrate,double baseline_rtt_ms);
 int sanser_mobile_start(SanserMobileClient *client);
 void sanser_mobile_destroy(SanserMobileClient *client);

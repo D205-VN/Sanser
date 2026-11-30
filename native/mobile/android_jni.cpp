@@ -78,14 +78,14 @@ extern "C" int sanser_android_aes(const uint8_t key[32],const uint8_t iv[16],con
   int n=-1;if(!e.e->ExceptionCheck() && result){auto length=e.e->GetArrayLength(result);if(static_cast<size_t>(length)<=capacity){n=length;e.e->GetByteArrayRegion(result,0,length,reinterpret_cast<jbyte*>(out));}}
   if(e.e->ExceptionCheck())e.e->ExceptionClear();e.e->PopLocalFrame(nullptr);return n;
 }
-extern "C" JNIEXPORT jlong JNICALL Java_com_sanser_mobile_NativeClient_create(JNIEnv *e,jobject owner,jstring endpoint,jint port,jstring token,jboolean control,jboolean sharing,jstring viewer,jboolean files){
+extern "C" JNIEXPORT jlong JNICALL Java_com_sanser_mobile_NativeClient_create(JNIEnv *e,jobject owner,jstring endpoint,jint port,jstring token,jboolean control,jboolean sharing,jstring viewer,jboolean files,jboolean ultra){
   auto h=std::make_unique<Handle>();h->owner=e->NewGlobalRef(owner);auto cls=e->GetObjectClass(owner);
   h->video=e->GetMethodID(cls,"onVideo","([BIIZ)V");h->audio=e->GetMethodID(cls,"onAudio","([S)V");h->stopped=e->GetMethodID(cls,"onStopped","(I)V");
   h->voice=e->GetMethodID(cls,"onVoice","([S)V");
   h->collab=e->GetMethodID(cls,"onCollab","([B)V");
   h->clipboard=e->GetMethodID(cls,"onClipboard","(JI[B)V");
   const char *p=e->GetStringUTFChars(endpoint,nullptr),*t=e->GetStringUTFChars(token,nullptr),*v=e->GetStringUTFChars(viewer,nullptr);
-  h->client=sanser_mobile_create(p,static_cast<uint16_t>(port),t,control,sharing,v,{h.get(),video,audio,stopped,voice,collab});
+  h->client=sanser_mobile_create_ex(p,static_cast<uint16_t>(port),t,control,sharing,v,ultra,{h.get(),video,audio,stopped,voice,collab});
   e->ReleaseStringUTFChars(endpoint,p);e->ReleaseStringUTFChars(token,t);e->ReleaseStringUTFChars(viewer,v);e->DeleteLocalRef(cls);
   if(!h->client)return 0;sanser_mobile_files_enable(h->client,files);if(!sanser_mobile_start(h->client))return 0;
   return reinterpret_cast<jlong>(h.release());

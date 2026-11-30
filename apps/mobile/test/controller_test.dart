@@ -122,6 +122,7 @@ void main() {
     final native = TestEngine()..direct = true;
     final c = await connected(native);
     expect(native.config?['videoBitrateMbps'], 6);
+    expect(native.config?['ultraLowLatency'], isFalse);
     expect(native.config?['baselineRttMs'], 0.0);
     expect(native.operations, ['gather', 'close']);
     expect(native.config?['transport'], 'relay');

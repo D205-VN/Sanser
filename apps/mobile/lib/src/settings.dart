@@ -193,6 +193,19 @@ class MobileSettings extends StatelessWidget {
                       p.copyWith(smoothVideo: value),
                     ),
                   ),
+                  SwitchListTile.adaptive(
+                    key: const ValueKey('ultra-low-latency'),
+                    contentPadding: EdgeInsets.zero,
+                    secondary: const Icon(Icons.bolt_outlined),
+                    title: const Text('Độ trễ cực thấp'),
+                    subtitle: const Text(
+                      'Giống chế độ Cạnh tranh trên máy tính: không chờ gói video đến muộn và gửi lại nhanh hơn, nên phản hồi nhanh hơn khi chơi game. Wi‑Fi yếu có thể giật hoặc rớt kết nối sớm hơn. Nên tắt Chế độ Mượt khi bật. Áp dụng cho phiên tiếp theo.',
+                    ),
+                    value: p.ultraLowLatency,
+                    onChanged: (value) => controller.setPreferences(
+                      p.copyWith(ultraLowLatency: value),
+                    ),
+                  ),
                 ],
               ),
             ),

@@ -25,12 +25,13 @@ int main(){try{
   static_assert(sizeof(SanserMobileCallbacks)==6*sizeof(void*),"callback ABI changed");
   Results results;
   require(!sanser_mobile_create("127.0.0.1:1",0,"short",1,0,"",{&results,video,nullptr,nullptr}),"short credentials accepted");
+  // The controlled pass also runs the ultra-low-latency profile end to end.
   for(bool control:{false,true}){
     std::unique_ptr<Peer> host;std::unique_ptr<SanserMobileClient,Delete> client;
     for(unsigned attempt=0;attempt<20 && !client;++attempt){
       auto port=static_cast<uint16_t>(30000+std::random_device{}()%18000);
       Options options;options.host=true;options.clipboard=true;options.files=true;options.collab=true;options.port=port;options.peer="127.0.0.1:"+std::to_string(port+1);options.token=std::string(48,'m');
-      try {host=std::make_unique<Peer>(options);client.reset(sanser_mobile_create(("127.0.0.1:"+std::to_string(port)).c_str(),port+1,options.token.c_str(),control,0,"",{&results,video,nullptr,stopped,nullptr,chatInput}));}catch(...){host.reset();}
+      try {host=std::make_unique<Peer>(options);client.reset(sanser_mobile_create_ex(("127.0.0.1:"+std::to_string(port)).c_str(),port+1,options.token.c_str(),control,0,"",control?1:0,{&results,video,nullptr,stopped,nullptr,chatInput}));}catch(...){host.reset();}
     }
     require(host && client,"unable to allocate test ports");
     std::atomic<unsigned> hostChats{0};

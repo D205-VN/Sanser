@@ -110,7 +110,7 @@ struct SanserMobileClient {
     gamepad.reset();if(voice) voice->stop();if(peer) peer->stop();
   }
 };
-extern "C" SanserMobileClient *sanser_mobile_create(const char *endpoint,uint16_t port,const char *token,int control,int sharing,const char *viewer,SanserMobileCallbacks callbacks) {
+extern "C" SanserMobileClient *sanser_mobile_create_ex(const char *endpoint,uint16_t port,const char *token,int control,int sharing,const char *viewer,int ultra_low_latency,SanserMobileCallbacks callbacks) {
   if(!endpoint || !token || !callbacks.video) return nullptr;
   try {
     auto result=std::make_unique<SanserMobileClient>();
@@ -119,6 +119,7 @@ extern "C" SanserMobileClient *sanser_mobile_create(const char *endpoint,uint16_
     o.sharing=sharing!=0; o.viewerId=viewer?viewer:""; o.audio=true;
     o.groupVoice=o.sharing && !o.input;
     o.collab=true;
+    o.ultraLowLatency=ultra_low_latency!=0;
     o.width=1920; o.height=1080; o.fps=60; o.bitrate=12000000;
     result->callbacks=callbacks;
     result->peer=std::make_unique<sanser::desktop::Peer>(o);
@@ -148,6 +149,9 @@ extern "C" SanserMobileClient *sanser_mobile_create(const char *endpoint,uint16_
     result->peer->onStopped=[self] {if(self->callbacks.stopped) self->callbacks.stopped(self->callbacks.context,self->peer->stopReason());};
     return result.release();
   } catch(...) {return nullptr;}
+}
+extern "C" SanserMobileClient *sanser_mobile_create(const char *endpoint,uint16_t port,const char *token,int control,int sharing,const char *viewer,SanserMobileCallbacks callbacks) {
+  return sanser_mobile_create_ex(endpoint,port,token,control,sharing,viewer,0,callbacks);
 }
 extern "C" void sanser_mobile_video_limit(SanserMobileClient *c,uint32_t bitrate,double baseline){if(c)c->peer->receiveVideoLimit(bitrate,baseline);}
 extern "C" int sanser_mobile_start(SanserMobileClient *c) {if(!c)return 0;try {c->peer->start();return 1;}catch(...){return 0;}}

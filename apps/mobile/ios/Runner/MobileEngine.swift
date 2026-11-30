@@ -57,7 +57,7 @@ final class NativeMobileSession {
         guard let token=configuration["sessionToken"] as? String else {throw MobileError.invalidConfiguration}
         let viewer=configuration["viewerId"] as? String ?? ""
         client=endpoint.withCString{endpoint in token.withCString{token in viewer.withCString{viewer in
-            sanser_mobile_create(endpoint,UInt16(clamping:configuration["localPort"] as? Int ?? 0),token,configuration["inputEnabled"] as? Bool == true ? 1:0,configuration["sharingId"] as? String != nil ? 1:0,viewer,callbacks)
+            sanser_mobile_create_ex(endpoint,UInt16(clamping:configuration["localPort"] as? Int ?? 0),token,configuration["inputEnabled"] as? Bool == true ? 1:0,configuration["sharingId"] as? String != nil ? 1:0,viewer,configuration["ultraLowLatency"] as? Bool == true ? 1:0,callbacks)
         }}}
         guard client != nil else{throw MobileError.invalidConfiguration}
         if let root=fileRoot {files=root.path.withCString{sanser_mobile_files_create($0)};sanser_mobile_files_enable(client,files != 0 ? 1:0)}

@@ -17,4 +17,16 @@ void main() {
       isTrue,
     );
   });
+
+  test('ultra-low latency is off by default and survives a round trip', () {
+    expect(const MobilePreferences().ultraLowLatency, isFalse);
+    expect(MobilePreferences.fromJson({}).ultraLowLatency, isFalse);
+    expect(
+      MobilePreferences.fromJson({'ultraLowLatency': 'yes'}).ultraLowLatency,
+      isFalse,
+    );
+    final on = const MobilePreferences().copyWith(ultraLowLatency: true);
+    expect(MobilePreferences.fromJson(on.toJson()).ultraLowLatency, isTrue);
+    expect(on.copyWith(haptics: true).ultraLowLatency, isTrue);
+  });
 }

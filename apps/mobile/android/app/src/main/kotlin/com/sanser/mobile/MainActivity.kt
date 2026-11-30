@@ -321,7 +321,7 @@ class MainActivity : FlutterActivity() {
         client=native
         wifiLock.hold(true)
         if(configuration["inputEnabled"]==true && configuration["sharingId"]==null){val root=documents.workspace();filesRoot=root;filesHandle=MobileFileBridge.open(root)}
-        native.start(endpoint,configuration["sessionToken"] as String,configuration["inputEnabled"]==true,configuration["sharingId"]!=null,configuration["viewerId"] as? String ?: "",(configuration["localPort"] as? Number)?.toInt() ?: 0,((configuration["videoBitrateMbps"] as? Number)?.toInt() ?: 6)*1000000,(configuration["baselineRttMs"] as? Number)?.toDouble() ?: 0.0,filesHandle!=0L)
+        native.start(endpoint,configuration["sessionToken"] as String,configuration["inputEnabled"]==true,configuration["sharingId"]!=null,configuration["viewerId"] as? String ?: "",(configuration["localPort"] as? Number)?.toInt() ?: 0,((configuration["videoBitrateMbps"] as? Number)?.toInt() ?: 6)*1000000,(configuration["baselineRttMs"] as? Number)?.toDouble() ?: 0.0,filesHandle!=0L,configuration["ultraLowLatency"]==true)
         native.mute(configuration["audioMuted"]==true)
         if(inBackground)native.videoHidden(!pipActive)
         main.post { if(epoch==generation.get()){emit("connected");poll(epoch);pollFiles(epoch)} }

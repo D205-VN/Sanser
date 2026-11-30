@@ -21,7 +21,10 @@ class MobilePreferences {
       notifications,
       /// Holds one or two frames so the picture moves evenly on uneven
       /// Wi-Fi, at the cost of that much extra delay.
-      smoothVideo;
+      smoothVideo,
+      /// The desktop "competitive" profile: shorter waits for late video
+      /// and faster retries. Lower delay on good Wi-Fi, more stutter on weak.
+      ultraLowLatency;
   const MobilePreferences({
     this.networkMode = 'auto',
     this.pointerMode = 'direct',
@@ -35,6 +38,7 @@ class MobilePreferences {
     this.pictureInPicture = true,
     this.notifications = true,
     this.smoothVideo = false,
+    this.ultraLowLatency = false,
   });
   static const backgroundChoices = [0, 5, 15, 60];
   factory MobilePreferences.fromJson(Json json) => MobilePreferences(
@@ -64,6 +68,9 @@ class MobilePreferences {
         : true,
     notifications: json['notifications'] is bool ? json['notifications'] : true,
     smoothVideo: json['smoothVideo'] is bool ? json['smoothVideo'] : false,
+    ultraLowLatency: json['ultraLowLatency'] is bool
+        ? json['ultraLowLatency']
+        : false,
   );
   MobilePreferences copyWith({
     String? networkMode,
@@ -78,6 +85,7 @@ class MobilePreferences {
     bool? pictureInPicture,
     bool? notifications,
     bool? smoothVideo,
+    bool? ultraLowLatency,
   }) => MobilePreferences(
     networkMode: networkMode ?? this.networkMode,
     pointerMode: pointerMode ?? this.pointerMode,
@@ -91,6 +99,7 @@ class MobilePreferences {
     pictureInPicture: pictureInPicture ?? this.pictureInPicture,
     notifications: notifications ?? this.notifications,
     smoothVideo: smoothVideo ?? this.smoothVideo,
+    ultraLowLatency: ultraLowLatency ?? this.ultraLowLatency,
   );
   Json toJson() => {
     'networkMode': networkMode,
@@ -105,5 +114,6 @@ class MobilePreferences {
     'pictureInPicture': pictureInPicture,
     'notifications': notifications,
     'smoothVideo': smoothVideo,
+    'ultraLowLatency': ultraLowLatency,
   };
 }

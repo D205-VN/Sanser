@@ -14,7 +14,7 @@ class NativeClient(
     private var handle = 0L
     private val clipboardReplies=ConcurrentHashMap<Long,(Int,String)->Unit>()
     private val clipboardSequence=AtomicLong()
-    private external fun create(endpoint: String, port: Int, token: String, control: Boolean, sharing: Boolean, viewer: String, files: Boolean): Long
+    private external fun create(endpoint: String, port: Int, token: String, control: Boolean, sharing: Boolean, viewer: String, files: Boolean, ultra: Boolean): Long
     private external fun destroy(handle: Long)
     private external fun videoLimit(handle:Long,bitrate:Int,baseline:Double)
     private external fun input(handle: Long, kind: Int, x: Int, y: Int, code: Int, delta: Int, down: Boolean)
@@ -55,9 +55,9 @@ class NativeClient(
     private external fun keyframe(handle: Long)
     private external fun rtt(handle: Long): Double
     private external fun stats(handle:Long):LongArray
-    @Synchronized fun start(endpoint: String, token: String, control: Boolean, sharing: Boolean, viewer: String, port: Int = 0, bitrate:Int = 6000000, baseline:Double = 0.0, files:Boolean = false) {
+    @Synchronized fun start(endpoint: String, token: String, control: Boolean, sharing: Boolean, viewer: String, port: Int = 0, bitrate:Int = 6000000, baseline:Double = 0.0, files:Boolean = false, ultra:Boolean = false) {
         require(port in 0..65535)
-        check(handle == 0L); handle = create(endpoint, port, token, control, sharing, viewer, files)
+        check(handle == 0L); handle = create(endpoint, port, token, control, sharing, viewer, files, ultra)
         check(handle != 0L) { "Không thể khởi động engine SNV2." }
         videoLimit(handle,bitrate,baseline)
     }
