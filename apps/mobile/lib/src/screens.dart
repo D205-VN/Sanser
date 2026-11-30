@@ -14,6 +14,7 @@ import 'theme.dart';
 import 'session_actions.dart';
 import 'clipboard_sheet.dart';
 import 'files.dart';
+import 'friends_screen.dart';
 import 'external_keyboard.dart';
 import 'haptics.dart';
 import 'adaptive_layout.dart';
@@ -65,7 +66,7 @@ class _SanserHomeState extends State<SanserHome> with WidgetsBindingObserver {
               ? SnackBarAction(
                   label: 'Xem',
                   onPressed: () {
-                    if (mounted) setState(() => tab = 1);
+                    if (mounted) setState(() => tab = 2);
                   },
                 )
               : null,
@@ -131,7 +132,7 @@ class _SanserHomeState extends State<SanserHome> with WidgetsBindingObserver {
         );
       }
       return MobileWorkspace(
-        badges: {1: c.pendingInvitations.length},
+        badges: {1: c.incomingFriendRequests, 2: c.pendingInvitations.length},
         selectedIndex: tab,
         onSelected: (value) => setState(() => tab = value),
         appBar: AppBar(
@@ -139,7 +140,10 @@ class _SanserHomeState extends State<SanserHome> with WidgetsBindingObserver {
           actions: [
             IconButton(
               tooltip: 'Làm mới',
-              onPressed: () => c.refresh(),
+              onPressed: () {
+                c.refresh();
+                if (tab == 1) c.loadFriends();
+              },
               icon: const Icon(Icons.refresh_rounded),
             ),
             const SizedBox(width: 8),
@@ -155,6 +159,7 @@ class _SanserHomeState extends State<SanserHome> with WidgetsBindingObserver {
               Text(
                 [
                   'Máy tính của bạn',
+                  'Bạn bè',
                   'Lời mời chia sẻ',
                   'Cài đặt',
                   'Tài khoản',
@@ -167,6 +172,7 @@ class _SanserHomeState extends State<SanserHome> with WidgetsBindingObserver {
               Text(
                 [
                   'Kết nối và mang máy tính theo bên mình.',
+                  'Kết nối tới máy của người quen. Mỗi lần kết nối vẫn cần chủ máy đồng ý.',
                   'Xem màn hình được chia sẻ với bạn.',
                   'Điều chỉnh trải nghiệm trên điện thoại.',
                   'Sanser trên điện thoại của bạn.',
@@ -193,9 +199,10 @@ class _SanserHomeState extends State<SanserHome> with WidgetsBindingObserver {
                   ],
                 ),
               ],
-              if (tab == 1) ..._invitations(),
-              if (tab == 2) MobileSettings(controller: c),
-              if (tab == 3) ...[
+              if (tab == 1) FriendsPanel(controller: c),
+              if (tab == 2) ..._invitations(),
+              if (tab == 3) MobileSettings(controller: c),
+              if (tab == 4) ...[
                 Card(
                   child: Padding(
                     padding: const EdgeInsets.all(22),

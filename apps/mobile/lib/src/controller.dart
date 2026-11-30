@@ -59,6 +59,27 @@ class MobileController extends ChangeNotifier {
   int invitationSignal = 0;
   String? newInvitationHost;
   String deviceId = '';
+
+  /// Friends: the overview (code and friends) and each friend's computers.
+  Json? friends;
+  Map<String, List<Json>> friendComputers = {};
+
+  /// Set while this phone is on a friend's computer: the session runs with
+  /// a token scoped to it and the temporary device the server made for it.
+  ({String token, String deviceId, String hostName})? friendSession;
+  String get _sessionDeviceId => friendSession?.deviceId ?? deviceId;
+  Future<Json> _sessionRequest(
+    String path, {
+    String method = 'GET',
+    Json? body,
+  }) => api.request(
+    path,
+    method: method,
+    body: body,
+    bearer: friendSession?.token,
+  );
+  Future<String> _sessionToken() async =>
+      friendSession?.token ?? await api.accessToken();
   String? error;
 
   /// A normal ending (for example the computer stopped sharing), shown
@@ -467,8 +488,31 @@ class MobileController extends ChangeNotifier {
           },
         );
       }
+      final scope = friendSession;
+      if (scope != null) {
+        // The friend's temporary device must look online to be accepted.
+        await _sessionRequest(
+          '/api/v2/devices/heartbeat',
+          method: 'POST',
+          body: {
+            'deviceId': scope.deviceId,
+            'streaming': phase == SessionPhase.streaming,
+          },
+        ).catchError((Object _) => <String, dynamic>{});
+      }
       if (active != null && phase == SessionPhase.approval) {
-        final session = await api.request('/api/v2/sessions/${active!['id']}');
+        Json session;
+        try {
+          session = await _sessionRequest('/api/v2/sessions/${active!['id']}');
+        } on ApiFailure catch (failure) {
+          // A friend's token ends with the session (declined or expired).
+          if (scope == null || ![401, 403, 404].contains(failure.status)) {
+            rethrow;
+          }
+          error = 'Máy tính đã từ chối hoặc phiên đã kết thúc.';
+          await disconnect(keepError: true);
+          return;
+        }
         if (generation != _generation) return;
         active = {...active!, ...session};
         if ((session['status'] ?? session['state']) == 'accepted') {
@@ -571,15 +615,15 @@ class MobileController extends ChangeNotifier {
           : SessionPhase.reconnecting;
       notifyListeners();
       final id = session['id'];
-      final ready = await api.request(
+      final ready = await _sessionRequest(
         '/api/v2/sessions/$id/native-ready',
         method: 'POST',
-        body: {'deviceId': deviceId},
+        body: {'deviceId': _sessionDeviceId},
       );
       if (!current()) return;
       active = {...session, ...ready};
-      final credentials = await api.request(
-        '/api/v2/sessions/$id/credentials?deviceId=$deviceId',
+      final credentials = await _sessionRequest(
+        '/api/v2/sessions/$id/credentials?deviceId=$_sessionDeviceId',
       );
       if (!current()) return;
       if (credentials['wireProtocol'] != 'snv2') {
@@ -588,7 +632,7 @@ class MobileController extends ChangeNotifier {
           'Máy tính cần hỗ trợ giao thức SNV2 để kết nối mobile.',
         );
       }
-      final accessToken = await api.accessToken();
+      final accessToken = await _sessionToken();
       if (!current()) return;
       final mode =
           session['networkMode'] as String? ??
@@ -608,7 +652,7 @@ class MobileController extends ChangeNotifier {
             route = await direct.connect(
               api: api,
               sessionId: id as String,
-              deviceId: deviceId,
+              deviceId: _sessionDeviceId,
               peerDeviceId: credentials['peerDeviceId'] as String,
               sessionToken: credentials['sessionToken'] as String,
               accessToken: accessToken,
@@ -637,7 +681,7 @@ class MobileController extends ChangeNotifier {
         'engineAttempt': attempt,
         'serverUrl': api.base.toString(),
         'sessionId': id,
-        'deviceId': deviceId,
+        'deviceId': _sessionDeviceId,
         'peerDeviceId': credentials['peerDeviceId'],
         'accessToken': accessToken,
         'sessionToken': credentials['sessionToken'],
@@ -658,6 +702,164 @@ class MobileController extends ChangeNotifier {
         error = e.toString();
         await disconnect(keepError: true);
       }
+    }
+  }
+
+  /// Friend code, friends and the computers each friend shares with you.
+  Future<void> loadFriends() async {
+    if (account == null) return;
+    final generation = _generation;
+    try {
+      final overview = await api.request('/api/v2/friends');
+      final list = (overview['friends'] as List? ?? []).whereType<Json>();
+      final computers = <String, List<Json>>{};
+      for (final friend in list) {
+        if (friend['state'] != 'accepted') continue;
+        final id = friend['id'] as String;
+        computers[id] = await api
+            .list('/api/v2/friends/${Uri.encodeComponent(id)}/computers')
+            .catchError((Object _) => <Json>[]);
+      }
+      if (generation != _generation && active != null) return;
+      friends = overview;
+      friendComputers = computers;
+    } catch (e) {
+      error = e.toString();
+    }
+    notifyListeners();
+  }
+
+  /// Friend requests waiting for this account's answer.
+  int get incomingFriendRequests => (friends?['friends'] as List? ?? [])
+      .whereType<Json>()
+      .where((friend) => friend['state'] == 'incoming')
+      .length;
+
+  Future<bool> _friendAction(Future<Object?> Function() action) async {
+    if (busy) return false;
+    busy = true;
+    error = null;
+    notifyListeners();
+    try {
+      await action();
+      busy = false;
+      await loadFriends();
+      return true;
+    } catch (e) {
+      error = e.toString();
+      return false;
+    } finally {
+      busy = false;
+      notifyListeners();
+    }
+  }
+
+  /// Sends a request with a friend code, or answers theirs.
+  Future<bool> addFriend(String code) => _friendAction(() async {
+    final friend = await api.request(
+      '/api/v2/friends',
+      method: 'POST',
+      body: {'code': code.trim()},
+    );
+    notice = friend['state'] == 'accepted'
+        ? 'Bạn và ${friend['name']} đã là bạn bè.'
+        : 'Đã gửi lời mời tới ${friend['name']}. Người đó cần chấp nhận.';
+    return friend;
+  });
+
+  Future<bool> acceptFriend(String id) => _friendAction(
+    () => api.request(
+      '/api/v2/friends/${Uri.encodeComponent(id)}/accept',
+      method: 'POST',
+    ),
+  );
+
+  /// Declines, cancels or ends a friendship.
+  Future<bool> removeFriend(String id) => _friendAction(
+    () => api.request(
+      '/api/v2/friends/${Uri.encodeComponent(id)}',
+      method: 'DELETE',
+    ),
+  );
+
+  Future<bool> newFriendCode() =>
+      _friendAction(() => api.request('/api/v2/friends/code', method: 'POST'));
+
+  /// `level`: `none`, `view` or `control`.
+  Future<bool> setFriendAccess(String id, String hostDeviceId, String level) =>
+      _friendAction(
+        () => api.request(
+          '/api/v2/friends/${Uri.encodeComponent(id)}/access',
+          method: 'PUT',
+          body: {
+            'hostDeviceId': hostDeviceId,
+            'shared': level != 'none',
+            'allowControl': level == 'control',
+          },
+        ),
+      );
+
+  /// What `friend` may do on one of your computers.
+  static String shareLevel(Json friend, String hostDeviceId) {
+    for (final share in (friend['shared'] as List? ?? []).whereType<Json>()) {
+      if (share['hostDeviceId'] == hostDeviceId) {
+        return share['allowControl'] == true ? 'control' : 'view';
+      }
+    }
+    return 'none';
+  }
+
+  /// Asks to connect to a computer a friend shares. The owner still accepts.
+  Future<void> connectFriend(Json computer) async {
+    if (active != null || busy) return;
+    if (capabilities['available'] != true || deviceId.isEmpty) {
+      error = 'Engine mobile chưa sẵn sàng trong bản build này.';
+      notifyListeners();
+      return;
+    }
+    final generation = ++_generation;
+    busy = true;
+    error = null;
+    notice = null;
+    sound = preferences.soundOnConnect;
+    notifyListeners();
+    try {
+      final result = await api.request(
+        '/api/v2/friends/connect',
+        method: 'POST',
+        body: {
+          'hostDeviceId': computer['id'],
+          'requesterDeviceId': deviceId,
+          'networkMode': capabilities['direct'] == true
+              ? preferences.networkMode
+              : 'relay',
+        },
+      );
+      final token = result['accessToken'];
+      final temporary = result['deviceId'];
+      final session = result['session'];
+      if (token is! String || temporary is! String || session is! Json) {
+        throw const ApiFailure(0, 'Máy chủ trả dữ liệu kết nối không hợp lệ.');
+      }
+      friendSession = (
+        token: token,
+        deviceId: temporary,
+        hostName: result['hostName'] as String? ?? '',
+      );
+      active = session;
+      if (generation != _generation) {
+        await disconnect();
+        return;
+      }
+      phase = SessionPhase.approval;
+    } catch (e) {
+      if (generation == _generation) {
+        error = e.toString();
+        if (friendSession != null) await disconnect(keepError: true);
+      }
+    } finally {
+      if (generation == _generation) busy = false;
+      notifyListeners();
     }
   }
 
@@ -1249,6 +1451,7 @@ class MobileController extends ChangeNotifier {
     _acceptNative = false;
     _recoveryEpisode++;
     final old = active;
+    final scope = friendSession;
     final direct = _direct;
     _direct = null;
     if (direct != null && !direct.active) unawaited(direct.cancel());
@@ -1280,11 +1483,16 @@ class MobileController extends ChangeNotifier {
         await api.request(
           '/api/v2/sessions/${old['id']}/disconnect',
           method: 'POST',
+          bearer: scope?.token,
         );
       }
+    } on ApiFailure catch (e) {
+      // A friend's token is already gone when the host ended the session.
+      if (scope == null || e.status != 401) error ??= e.toString();
     } catch (e) {
       error ??= e.toString();
     }
+    if (identical(friendSession, scope)) friendSession = null;
     if (generation != _generation) return;
     busy = false;
     if (!keepError) {
@@ -1373,6 +1581,9 @@ class MobileController extends ChangeNotifier {
       } finally {
         account = null;
         devices = [];
+        friends = null;
+        friendComputers = {};
+        friendSession = null;
         sharing = [];
         _announcedInvitations.clear();
         newInvitationHost = null;

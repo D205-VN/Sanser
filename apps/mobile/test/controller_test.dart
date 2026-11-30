@@ -336,4 +336,95 @@ void main() {
       await native.events.close();
     },
   );
+
+  test(
+    "a friend's computer runs on the scoped token and temporary device",
+    () async {
+      final calls = <String>[];
+      var sessionState = 'pending';
+      final native = TestEngine();
+      final api = SanserApi(
+        MemorySecrets(),
+        client: MockClient((request) async {
+          final path = request.url.path;
+          final bearer = request.headers['Authorization'] ?? '';
+          final body = request.body.isEmpty
+              ? <String, dynamic>{}
+              : jsonDecode(request.body) as Json;
+          calls.add(
+            '$path ${bearer.replaceFirst('Bearer ', '')} ${body['deviceId'] ?? body['requesterDeviceId'] ?? request.url.queryParameters['deviceId'] ?? ''}'
+                .trim(),
+          );
+          final result = switch (path) {
+            '/api/v2/auth/login' => {'accessToken': 'a', 'refreshToken': 'r'},
+            '/api/v2/account' => {'id': 'bob', 'email': 'bob@example.test'},
+            '/api/v2/devices/register' => {
+              'id': '6b02e0b1-8b6d-44df-b3c1-428dc78ca7c6',
+            },
+            '/api/v2/devices' || '/api/v2/sharing' => {'items': []},
+            '/api/v2/friends/connect' => {
+              'accessToken': 'friend-token',
+              'deviceId': 'temp-device',
+              'hostName': 'Alice PC',
+              'session': {'id': 'fs', 'state': 'pending'},
+            },
+            '/api/v2/sessions/fs' => {'id': 'fs', 'state': sessionState},
+            '/api/v2/sessions/fs/native-ready' => {
+              'requesterReadyAt': 1700000000,
+            },
+            '/api/v2/sessions/fs/credentials' => {
+              'wireProtocol': 'snv2',
+              'peerDeviceId': 'alice-host',
+              'sessionToken': 'media',
+              'accessMode': 'control',
+            },
+            _ => <String, dynamic>{},
+          };
+          return http.Response(jsonEncode(result), 200);
+        }),
+      );
+      final c = MobileController(api, native);
+      await c.initialize();
+      await c.login(
+        'bob@example.test',
+        'StrongPass123',
+        'https://sanser.onrender.com',
+      );
+      await c.connectFriend({'id': 'alice-host', 'online': true});
+      expect(c.friendSession?.deviceId, 'temp-device');
+      expect(c.active?['id'], 'fs');
+      expect(
+        calls,
+        contains(
+          '/api/v2/friends/connect a 6b02e0b1-8b6d-44df-b3c1-428dc78ca7c6',
+        ),
+      );
+      calls.clear();
+      sessionState = 'accepted';
+      await c.refresh();
+      // Account calls keep the account token; the session uses the friend's.
+      expect(calls, contains('/api/v2/devices a'));
+      expect(
+        calls,
+        contains('/api/v2/devices/heartbeat friend-token temp-device'),
+      );
+      expect(calls, contains('/api/v2/sessions/fs friend-token'));
+      expect(
+        calls,
+        contains('/api/v2/sessions/fs/native-ready friend-token temp-device'),
+      );
+      expect(
+        calls,
+        contains('/api/v2/sessions/fs/credentials friend-token temp-device'),
+      );
+      expect(native.config?['accessToken'], 'friend-token');
+      expect(native.config?['deviceId'], 'temp-device');
+      calls.clear();
+      await c.disconnect();
+      expect(calls, contains('/api/v2/sessions/fs/disconnect friend-token'));
+      expect(c.friendSession, isNull);
+      c.dispose();
+      await native.events.close();
+    },
+  );
 }

@@ -5,7 +5,7 @@ import 'package:http/http.dart' as http;
 import 'package:uuid/uuid.dart';
 
 typedef Json = Map<String, dynamic>;
-const mobileVersion = '2.3.33';
+const mobileVersion = '2.3.34';
 
 abstract interface class SecretStore {
   Future<String?> read(String key);
@@ -397,6 +397,10 @@ class SanserApi {
     Json? body,
     bool auth = true,
     bool retry = true,
+
+    /// A session-scoped token (a friend's connection) used instead of the
+    /// account's. It has no refresh, so a 401 is final.
+    String? bearer,
   }) async {
     if (!path.startsWith('/api/v2/') || path.startsWith('//')) {
       throw ArgumentError('API path');
@@ -405,7 +409,9 @@ class SanserApi {
     final uri = Uri.parse('${base.toString()}$path');
     final request = http.Request(method, uri)
       ..headers['Accept'] = 'application/json';
-    if (auth) {
+    if (bearer != null) {
+      request.headers['Authorization'] = 'Bearer $bearer';
+    } else if (auth) {
       request.headers['Authorization'] = 'Bearer ${await accessToken()}';
     }
     if (generation != _generation) {
@@ -437,7 +443,11 @@ class SanserApi {
         throw const ApiFailure(0, 'Phản hồi máy chủ vượt giới hạn.');
       }
     }
-    if (response.statusCode == 401 && auth && retry && await renew()) {
+    if (response.statusCode == 401 &&
+        auth &&
+        bearer == null &&
+        retry &&
+        await renew()) {
       return requestAgain(path, method, body);
     }
     dynamic decoded;

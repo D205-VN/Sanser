@@ -77,4 +77,8 @@ Before switching, it takes Host and screen sharing offline using the
 account's own token. Leaving the session restores the account, and Host comes
 back online if it is set to stay online.
 
-Mobile does not have the Friends page yet.
+On mobile (`apps/mobile/lib/src/friends_screen.dart`), the **Bạn bè** tab
+does the same: code, requests, sharing and connecting. While a friend
+session runs, `MobileController.friendSession` holds the scoped token and
+temporary device. Session calls use them; device lists and the phone's own
+heartbeat keep the account token.

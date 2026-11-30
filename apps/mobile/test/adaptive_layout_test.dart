@@ -63,7 +63,7 @@ void main() {
       expect(find.byType(NavigationRail), findsNothing);
       expect(
         tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
-        3,
+        4,
       );
       expect(find.text('demo@example.com'), findsOneWidget);
       viewport(tester, const Size(1024, 768));
@@ -72,14 +72,14 @@ void main() {
         tester
             .widget<NavigationRail>(find.byType(NavigationRail))
             .selectedIndex,
-        3,
+        4,
       );
       viewport(tester, const Size(844, 390));
       await tester.pumpAndSettle();
       expect(find.byType(NavigationRail), findsNothing);
       expect(
         tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
-        3,
+        4,
       );
       expect(tester.takeException(), isNull);
       await finish(tester, c);

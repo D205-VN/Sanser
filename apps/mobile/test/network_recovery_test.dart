@@ -122,6 +122,7 @@ class RecoveryApi extends SanserApi {
     Json? body,
     bool auth = true,
     bool retry = true,
+    String? bearer,
   }) => respond(path.split('?').first);
 }
 

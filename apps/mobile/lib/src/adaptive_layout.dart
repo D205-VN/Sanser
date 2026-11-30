@@ -6,6 +6,7 @@ bool wideMobileWindow(Size size) => size.width >= 840 && size.height >= 600;
 
 const _destinations = [
   (Icons.devices_rounded, 'Máy tính'),
+  (Icons.people_outline_rounded, 'Bạn bè'),
   (Icons.screen_share_outlined, 'Chia sẻ'),
   (Icons.settings_outlined, 'Cài đặt'),
   (Icons.person_outline_rounded, 'Tài khoản'),
