@@ -156,7 +156,7 @@ class MobileSettings extends StatelessWidget {
                       labelText: 'Bitrate video tối đa',
                     ),
                     items: [
-                      for (final rate in const [2, 4, 6, 8, 12])
+                      for (final rate in videoBitrateChoices)
                         DropdownMenuItem(
                           value: rate,
                           child: Text(
@@ -176,7 +176,7 @@ class MobileSettings extends StatelessWidget {
                   ),
                   const SizedBox(height: 8),
                   const Text(
-                    'Áp dụng cho phiên tiếp theo. Mức thấp hơn giảm tải mạng; Host có thể tự giảm thêm khi RTT tăng.',
+                    'Áp dụng cho phiên tiếp theo. Mức cao (16–30 Mbps) cho hình nét hơn khi Wi‑Fi mạnh; máy tính vẫn tự giảm khi mạng chậm. Mức thấp giảm tải mạng và tiết kiệm dữ liệu di động.',
                     style: TextStyle(color: SanserTokens.muted, fontSize: 12),
                   ),
                   const SizedBox(height: 8),

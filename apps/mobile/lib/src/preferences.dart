@@ -1,5 +1,9 @@
 import 'api.dart';
 
+/// Video bitrate ceilings the phone may ask for, in Mbps. The engine accepts
+/// up to 50; the computer still lowers the rate when the network is slower.
+const videoBitrateChoices = [2, 4, 6, 8, 12, 16, 20, 25, 30];
+
 class MobilePreferences {
   final String networkMode;
   final String pointerMode;
@@ -37,7 +41,7 @@ class MobilePreferences {
     pointerMode: ['direct', 'touchpad'].contains(json['pointerMode'])
         ? json['pointerMode']
         : 'direct',
-    videoBitrateMbps: [2, 4, 6, 8, 12].contains(json['videoBitrateMbps'])
+    videoBitrateMbps: videoBitrateChoices.contains(json['videoBitrateMbps'])
         ? json['videoBitrateMbps']
         : 6,
     networkMode: ['auto', 'direct', 'relay'].contains(json['networkMode'])
