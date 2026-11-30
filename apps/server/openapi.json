@@ -28,6 +28,10 @@
    "name": "Guest"
   },
   {
+   "name": "Friends",
+   "description": "Connect to computers of another account that you are friends with."
+  },
+  {
    "name": "Sharing"
   },
   {
@@ -5307,6 +5311,508 @@
      }
     }
    }
+  },
+  "/api/v2/friends": {
+   "get": {
+    "tags": [
+     "Friends"
+    ],
+    "summary": "Your friend code and friends",
+    "operationId": "get_api_v2_friends",
+    "responses": {
+     "200": {
+      "description": "Success",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/FriendsOverview"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Authentication is required.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "403": {
+      "description": "Not allowed for this token.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    }
+   },
+   "post": {
+    "tags": [
+     "Friends"
+    ],
+    "summary": "Send a friend request with a friend code, or answer theirs",
+    "operationId": "post_api_v2_friends",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AddFriendRequest"
+       }
+      }
+     }
+    },
+    "responses": {
+     "201": {
+      "description": "Success",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Friend"
+        }
+       }
+      }
+     },
+     "409": {
+      "description": "Conflict.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation failed.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "429": {
+      "description": "Too many requests.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Authentication is required.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "403": {
+      "description": "Not allowed for this token.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v2/friends/code": {
+   "post": {
+    "tags": [
+     "Friends"
+    ],
+    "summary": "Replace your friend code; friends are kept",
+    "operationId": "post_api_v2_friends_code",
+    "responses": {
+     "200": {
+      "description": "Success",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/FriendsOverview"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Authentication is required.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "403": {
+      "description": "Not allowed for this token.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v2/friends/connect": {
+   "post": {
+    "tags": [
+     "Friends"
+    ],
+    "summary": "Ask to connect to a computer a friend shares; returns a session-scoped token",
+    "operationId": "post_api_v2_friends_connect",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/FriendConnectRequest"
+       }
+      }
+     }
+    },
+    "responses": {
+     "201": {
+      "description": "Success",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/GuestRedemption"
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "Not found.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "409": {
+      "description": "Conflict.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation failed.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Authentication is required.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "403": {
+      "description": "Not allowed for this token.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v2/friends/{id}": {
+   "delete": {
+    "tags": [
+     "Friends"
+    ],
+    "summary": "Decline, cancel or end a friendship; their connections end",
+    "operationId": "delete_api_v2_friends_id",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "Removed"
+     },
+     "404": {
+      "description": "Not found.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Authentication is required.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "403": {
+      "description": "Not allowed for this token.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v2/friends/{id}/accept": {
+   "post": {
+    "tags": [
+     "Friends"
+    ],
+    "summary": "Accept a friend request sent to you",
+    "operationId": "post_api_v2_friends_id_accept",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Success",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Friend"
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "Not found.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Authentication is required.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "403": {
+      "description": "Not allowed for this token.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v2/friends/{id}/computers": {
+   "get": {
+    "tags": [
+     "Friends"
+    ],
+    "summary": "Computers this friend shares with you",
+    "operationId": "get_api_v2_friends_id_computers",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Success",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "array",
+         "items": {
+          "$ref": "#/components/schemas/FriendComputer"
+         }
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "Not found.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Authentication is required.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "403": {
+      "description": "Not allowed for this token.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v2/friends/{id}/access": {
+   "put": {
+    "tags": [
+     "Friends"
+    ],
+    "summary": "Share one of your host computers with a friend, or stop; less access ends their connection",
+    "operationId": "put_api_v2_friends_id_access",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/FriendAccessRequest"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Success",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Friend"
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "Not found.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation failed.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Authentication is required.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "403": {
+      "description": "Not allowed for this token.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    }
+   }
   }
  },
  "components": {
@@ -5578,6 +6084,10 @@
       "properties": {
        "name": {
         "type": "string"
+       },
+       "friend": {
+        "type": "boolean",
+        "description": "Present and true when a friend's account asked"
        }
       },
       "additionalProperties": false,
@@ -6486,6 +6996,159 @@
     "required": [
      "challengeToken",
      "code"
+    ],
+    "additionalProperties": false
+   },
+   "Friend": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "state": {
+      "type": "string",
+      "enum": [
+       "accepted",
+       "incoming",
+       "outgoing"
+      ]
+     },
+     "createdAt": {
+      "type": "integer",
+      "format": "int64"
+     },
+     "acceptedAt": {
+      "type": "integer",
+      "format": "int64"
+     },
+     "shared": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "hostDeviceId": {
+         "type": "string"
+        },
+        "allowControl": {
+         "type": "boolean"
+        }
+       },
+       "required": [
+        "hostDeviceId",
+        "allowControl"
+       ],
+       "additionalProperties": false
+      }
+     }
+    },
+    "required": [
+     "id",
+     "name",
+     "state",
+     "createdAt",
+     "shared"
+    ],
+    "additionalProperties": false
+   },
+   "FriendsOverview": {
+    "type": "object",
+    "properties": {
+     "code": {
+      "type": "string",
+      "description": "Two groups of four, e.g. ABCD-2345"
+     },
+     "friends": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/Friend"
+      }
+     }
+    },
+    "required": [
+     "code",
+     "friends"
+    ],
+    "additionalProperties": false
+   },
+   "FriendComputer": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "platform": {
+      "type": "string"
+     },
+     "online": {
+      "type": "boolean"
+     },
+     "allowControl": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "id",
+     "name",
+     "platform",
+     "online",
+     "allowControl"
+    ],
+    "additionalProperties": false
+   },
+   "AddFriendRequest": {
+    "type": "object",
+    "properties": {
+     "code": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "code"
+    ],
+    "additionalProperties": false
+   },
+   "FriendAccessRequest": {
+    "type": "object",
+    "properties": {
+     "hostDeviceId": {
+      "type": "string"
+     },
+     "shared": {
+      "type": "boolean"
+     },
+     "allowControl": {
+      "type": "boolean",
+      "default": false
+     }
+    },
+    "required": [
+     "hostDeviceId",
+     "shared"
+    ],
+    "additionalProperties": false
+   },
+   "FriendConnectRequest": {
+    "type": "object",
+    "properties": {
+     "hostDeviceId": {
+      "type": "string"
+     },
+     "requesterDeviceId": {
+      "type": "string"
+     },
+     "networkMode": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "hostDeviceId",
+     "requesterDeviceId"
     ],
     "additionalProperties": false
    }

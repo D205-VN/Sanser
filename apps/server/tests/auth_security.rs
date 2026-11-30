@@ -1328,3 +1328,308 @@ async fn host_can_grant_control_and_revoke_a_running_guest_session() {
     );
     server.close().await;
 }
+
+// --- Friends -----------------------------------------------------------------
+
+async fn register_device(
+    server: &TestServer,
+    access: &str,
+    role: &str,
+    computer: Option<&str>,
+    address: &str,
+) -> String {
+    let id = Uuid::new_v4().to_string();
+    let (status, body) = server
+        .post(
+            "/api/v2/devices/register",
+            json!({
+                "id": id, "name": format!("{role} {address}"),
+                // Windows hosts, Mac clients: a pair every engine supports.
+                "platform": if role == "host" { "windows-x86_64" } else { "macos-aarch64" },
+                "deviceRole": role, "routeAddress": address, "computerId": computer,
+                "nativeTransport": true, "webrtc": true, "codecs": ["h264"]
+            }),
+            Some(access),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    id
+}
+
+#[tokio::test]
+#[ignore = "requires a dedicated TEST_DATABASE_URL; run explicitly with --ignored"]
+async fn friends_connect_only_to_shared_computers_and_lose_them_when_unshared() {
+    let server = TestServer::new(true).await;
+    let alice = host_fixture(&server, "alice@example.test").await;
+    let bob = token(&server.register("bob@example.test").await);
+    let carol = token(&server.register("carol@example.test").await);
+    let bob_computer = Uuid::new_v4().to_string();
+    let bob_client =
+        register_device(&server, &bob, "client", Some(&bob_computer), "192.168.1.40").await;
+    let bob_host =
+        register_device(&server, &bob, "host", Some(&bob_computer), "192.168.1.40").await;
+    let bob_laptop = register_device(&server, &bob, "client", None, "192.168.1.41").await;
+    let carol_client = register_device(&server, &carol, "client", None, "192.168.1.50").await;
+    let api = &server;
+    let alice_host = alice.host_device.as_str();
+    let put = |path: String, body: Value, access: String| async move {
+        api.call(Method::PUT, &path, Some(body), Some(&access))
+            .await
+    };
+    let connect = |access: String, requester: String| async move {
+        api.post(
+            "/api/v2/friends/connect",
+            json!({"hostDeviceId": alice_host, "requesterDeviceId": requester}),
+            Some(&access),
+        )
+        .await
+    };
+
+    // Bob adds Alice with her code, typed loosely.
+    let (status, overview) = server.get("/api/v2/friends", &alice.host_access).await;
+    assert_eq!(status, StatusCode::OK, "{overview}");
+    let code = overview["code"].as_str().unwrap().to_owned();
+    assert_eq!(code.len(), 9);
+    let typed = format!(" {} ", code.to_lowercase().replace('-', " "));
+    let (status, request) = server
+        .post("/api/v2/friends", json!({"code": typed}), Some(&bob))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{request}");
+    assert_eq!(request["state"], "outgoing");
+    let friendship = request["id"].as_str().unwrap().to_owned();
+    let (status, _) = server
+        .post("/api/v2/friends", json!({"code": code}), Some(&bob))
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let (_, own) = server.get("/api/v2/friends", &bob).await;
+    let (status, _) = server
+        .post("/api/v2/friends", json!({"code": own["code"]}), Some(&bob))
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let (status, _) = server
+        .post("/api/v2/friends", json!({"code": "2222-2222"}), Some(&bob))
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    // Nothing is shared or reachable before Alice answers, and only she can.
+    let access_path = format!("/api/v2/friends/{friendship}/access");
+    let share = |control: bool| json!({"hostDeviceId": alice.host_device, "shared": true, "allowControl": control});
+    let (status, _) = put(access_path.clone(), share(false), alice.host_access.clone()).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = server
+        .post(
+            &format!("/api/v2/friends/{friendship}/accept"),
+            json!({}),
+            Some(&bob),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (_, incoming) = server.get("/api/v2/friends", &alice.host_access).await;
+    assert_eq!(incoming["friends"][0]["state"], "incoming");
+    let (status, accepted) = server
+        .post(
+            &format!("/api/v2/friends/{friendship}/accept"),
+            json!({}),
+            Some(&alice.host_access),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{accepted}");
+    assert_eq!(accepted["state"], "accepted");
+
+    // Friends, but the computer is not shared yet.
+    let (_, computers) = server
+        .get(&format!("/api/v2/friends/{friendship}/computers"), &bob)
+        .await;
+    assert_eq!(computers, json!([]));
+    assert_eq!(
+        connect(bob.clone(), bob_client.clone()).await.0,
+        StatusCode::NOT_FOUND
+    );
+    // Bob cannot share Alice's computer, and Carol (no friend) sees nothing.
+    assert_eq!(
+        put(access_path.clone(), share(false), bob.clone()).await.0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        server
+            .get(&format!("/api/v2/friends/{friendship}/computers"), &carol)
+            .await
+            .0,
+        StatusCode::NOT_FOUND
+    );
+
+    let (status, shared) = put(access_path.clone(), share(false), alice.host_access.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{shared}");
+    assert_eq!(shared["shared"][0]["allowControl"], false);
+    let (_, computers) = server
+        .get(&format!("/api/v2/friends/{friendship}/computers"), &bob)
+        .await;
+    assert_eq!(computers[0]["id"], alice.host_device.as_str());
+    assert_eq!(computers[0]["online"], true);
+    assert_eq!(
+        connect(carol.clone(), carol_client).await.0,
+        StatusCode::NOT_FOUND
+    );
+    // Bob must ask from his own client record.
+    assert_eq!(
+        connect(bob.clone(), bob_host.clone()).await.0,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+
+    let (status, joined) = connect(bob.clone(), bob_client.clone()).await;
+    assert_eq!(status, StatusCode::CREATED, "{joined}");
+    assert_eq!(joined["session"]["accessMode"], "view-only");
+    assert_eq!(joined["session"]["guest"]["friend"], true);
+    let session_id = joined["session"]["id"].as_str().unwrap().to_owned();
+    let friend_token = token(&joined);
+    // The friend token reaches only that session, never an account API.
+    assert_eq!(
+        server
+            .get(&format!("/api/v2/sessions/{session_id}"), &friend_token)
+            .await
+            .0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        server.get("/api/v2/friends", &friend_token).await.0,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        server.get("/api/v2/devices", &friend_token).await.0,
+        StatusCode::FORBIDDEN
+    );
+
+    // While Bob's computer views Alice, nobody can connect to it, and it
+    // cannot ask twice.
+    let (status, body) = server
+        .post(
+            "/api/v2/sessions",
+            json!({"hostDeviceId": bob_host, "requesterDeviceId": bob_laptop}),
+            Some(&bob),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(
+        connect(bob.clone(), bob_client.clone()).await.0,
+        StatusCode::CONFLICT
+    );
+
+    // Alice accepts; a friend request still needs the explicit confirmation.
+    let accept_path = format!("/api/v2/sessions/{session_id}/accept");
+    assert_eq!(
+        server
+            .post(&accept_path, json!({}), Some(&alice.host_access))
+            .await
+            .0,
+        StatusCode::CONFLICT
+    );
+    let (status, live) = server
+        .post(
+            &accept_path,
+            json!({"guestConfirmed": true, "accessMode": "view-only"}),
+            Some(&alice.host_access),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{live}");
+
+    // Unsharing ends the running session and the friend token with it.
+    let (status, _) = put(
+        access_path.clone(),
+        json!({"hostDeviceId": alice.host_device, "shared": false}),
+        alice.host_access.clone(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, ended) = server
+        .get(
+            &format!("/api/v2/sessions/{session_id}"),
+            &alice.host_access,
+        )
+        .await;
+    assert_eq!(ended["state"], "disconnected");
+    assert_eq!(ended["disconnectReason"], "friend_access_removed");
+    assert_eq!(
+        server
+            .get(&format!("/api/v2/sessions/{session_id}"), &friend_token)
+            .await
+            .0,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        connect(bob.clone(), bob_client.clone()).await.0,
+        StatusCode::NOT_FOUND
+    );
+
+    // Shared again with control; Bob ending the friendship ends everything.
+    put(access_path.clone(), share(true), alice.host_access.clone()).await;
+    let (status, joined) = connect(bob.clone(), bob_client.clone()).await;
+    assert_eq!(status, StatusCode::CREATED, "{joined}");
+    assert_eq!(joined["session"]["accessMode"], "control");
+    let session_id = joined["session"]["id"].as_str().unwrap().to_owned();
+    let (status, _) = server
+        .call(
+            Method::DELETE,
+            &format!("/api/v2/friends/{friendship}"),
+            None,
+            Some(&bob),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, ended) = server
+        .get(
+            &format!("/api/v2/sessions/{session_id}"),
+            &alice.host_access,
+        )
+        .await;
+    assert_eq!(ended["state"], "disconnected");
+    let (_, after) = server.get("/api/v2/friends", &alice.host_access).await;
+    assert_eq!(after["friends"], json!([]));
+    let shares: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM friend_device_access")
+        .fetch_one(&server.state.pool)
+        .await
+        .unwrap();
+    assert_eq!(shares, 0);
+    // Bob's computer is free again for his own account.
+    let (status, body) = server
+        .post(
+            "/api/v2/sessions",
+            json!({"hostDeviceId": bob_host, "requesterDeviceId": bob_laptop}),
+            Some(&bob),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    server.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires a dedicated TEST_DATABASE_URL; run explicitly with --ignored"]
+async fn entering_each_others_codes_makes_friends_and_codes_can_be_replaced() {
+    let server = TestServer::new(true).await;
+    let alice = token(&server.register("a2@example.test").await);
+    let bob = token(&server.register("b2@example.test").await);
+    let (_, a) = server.get("/api/v2/friends", &alice).await;
+    let (_, b) = server.get("/api/v2/friends", &bob).await;
+    let (status, _) = server
+        .post("/api/v2/friends", json!({"code": b["code"]}), Some(&alice))
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    // Bob typing Alice's code answers her request.
+    let (status, friend) = server
+        .post("/api/v2/friends", json!({"code": a["code"]}), Some(&bob))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{friend}");
+    assert_eq!(friend["state"], "accepted");
+    let (status, renewed) = server
+        .post("/api/v2/friends/code", json!({}), Some(&alice))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{renewed}");
+    assert_ne!(renewed["code"], a["code"]);
+    assert_eq!(renewed["friends"][0]["state"], "accepted");
+    // The old code no longer finds Alice.
+    let carol = token(&server.register("c2@example.test").await);
+    let (status, _) = server
+        .post("/api/v2/friends", json!({"code": a["code"]}), Some(&carol))
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    server.close().await;
+}

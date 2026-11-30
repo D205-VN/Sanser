@@ -117,6 +117,22 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route("/api/v2/guest/redeem", post(routes::guest::redeem))
         .route(
+            "/api/v2/friends",
+            get(routes::friends::overview).post(routes::friends::add),
+        )
+        .route("/api/v2/friends/code", post(routes::friends::new_code))
+        .route("/api/v2/friends/connect", post(routes::friends::connect))
+        .route("/api/v2/friends/{id}", delete(routes::friends::remove))
+        .route("/api/v2/friends/{id}/accept", post(routes::friends::accept))
+        .route(
+            "/api/v2/friends/{id}/computers",
+            get(routes::friends::computers),
+        )
+        .route(
+            "/api/v2/friends/{id}/access",
+            put(routes::friends::set_access),
+        )
+        .route(
             "/api/v2/account/password",
             post(routes::account::change_password),
         )

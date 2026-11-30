@@ -130,12 +130,12 @@ pub struct GuestDevice {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RedeemResponse {
-    token_type: &'static str,
-    access_token: String,
-    access_expires_at: i64,
-    device_id: String,
-    host_name: String,
-    session: ConnectionSession,
+    pub(crate) token_type: &'static str,
+    pub(crate) access_token: String,
+    pub(crate) access_expires_at: i64,
+    pub(crate) device_id: String,
+    pub(crate) host_name: String,
+    pub(crate) session: ConnectionSession,
 }
 
 /// The client address, read through the trusted proxies (see client_address).
@@ -251,7 +251,7 @@ pub async fn list(
                 s.state AS session_state \
          FROM guest_access_grants g \
          LEFT JOIN connection_sessions s ON s.id = g.session_id AND s.user_id = g.user_id \
-         WHERE g.user_id = $1 AND g.host_device_id = $2 AND g.revoked_at IS NULL \
+         WHERE g.user_id = $1 AND g.host_device_id = $2 AND g.revoked_at IS NULL AND g.friend_user_id IS NULL \
            AND ((g.redeemed_at IS NULL AND g.expires_at > $3) OR s.state IN ('pending', 'accepted')) \
          ORDER BY g.created_at DESC LIMIT 10",
     )
@@ -484,36 +484,16 @@ pub async fn redeem(
     if used.rows_affected() != 1 {
         return Err(rejected());
     }
-    let auth_session_id = Uuid::new_v4().to_string();
-    let access_token = new_token(ACCESS_PREFIX);
-    let access_expires_at = now + GUEST_TOKEN_TTL_SECONDS;
-    sqlx::query(
-        "INSERT INTO auth_sessions \
-         (id, user_id, device_name, platform, created_at, last_seen_at, expires_at, revoked_at, \
-          installation_id, scope, guest_grant_id) \
-         VALUES ($1, $2, $3, $4, $5, $5, $6, NULL, NULL, 'guest', $7)",
+    let (access_token, access_expires_at) = issue_scoped_token(
+        &mut tx,
+        &user_id,
+        &grant_id,
+        &guest.name,
+        &guest.platform,
+        now,
+        GUEST_TOKEN_TTL_SECONDS,
     )
-    .bind(&auth_session_id)
-    .bind(&user_id)
-    .bind(&guest.name)
-    .bind(&guest.platform)
-    .bind(now)
-    .bind(access_expires_at)
-    .bind(&grant_id)
-    .execute(&mut *tx)
-    .await
-    .map_err(AppError::from_db)?;
-    sqlx::query(
-        "INSERT INTO access_tokens (digest, auth_session_id, created_at, expires_at, revoked_at) \
-         VALUES ($1, $2, $3, $4, NULL)",
-    )
-    .bind(token_digest(&access_token))
-    .bind(&auth_session_id)
-    .bind(now)
-    .bind(access_expires_at)
-    .execute(&mut *tx)
-    .await
-    .map_err(AppError::from_db)?;
+    .await?;
     tx.commit().await.map_err(AppError::from_db)?;
 
     let session = sessions::fetch_owned(&state, &user_id, &session_id).await?;
@@ -551,6 +531,50 @@ pub async fn redeem(
         }),
     )
         .into_response())
+}
+
+/// A token that works only for the grant's one session and temporary device
+/// (see `AuthContext::guest`). It has no refresh token.
+pub(crate) async fn issue_scoped_token(
+    tx: &mut Transaction<'_, Postgres>,
+    user_id: &str,
+    grant_id: &str,
+    device_name: &str,
+    platform: &str,
+    now: i64,
+    ttl_seconds: i64,
+) -> Result<(String, i64), AppError> {
+    let auth_session_id = Uuid::new_v4().to_string();
+    let access_token = new_token(ACCESS_PREFIX);
+    let access_expires_at = now + ttl_seconds;
+    sqlx::query(
+        "INSERT INTO auth_sessions \
+         (id, user_id, device_name, platform, created_at, last_seen_at, expires_at, revoked_at, \
+          installation_id, scope, guest_grant_id) \
+         VALUES ($1, $2, $3, $4, $5, $5, $6, NULL, NULL, 'guest', $7)",
+    )
+    .bind(&auth_session_id)
+    .bind(user_id)
+    .bind(device_name)
+    .bind(platform)
+    .bind(now)
+    .bind(access_expires_at)
+    .bind(grant_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(AppError::from_db)?;
+    sqlx::query(
+        "INSERT INTO access_tokens (digest, auth_session_id, created_at, expires_at, revoked_at) \
+         VALUES ($1, $2, $3, $4, NULL)",
+    )
+    .bind(token_digest(&access_token))
+    .bind(&auth_session_id)
+    .bind(now)
+    .bind(access_expires_at)
+    .execute(&mut **tx)
+    .await
+    .map_err(AppError::from_db)?;
+    Ok((access_token, access_expires_at))
 }
 
 /// Ends a guest's access: the grant can no longer authenticate, every guest

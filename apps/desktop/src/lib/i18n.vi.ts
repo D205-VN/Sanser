@@ -2,6 +2,7 @@
 // Strings that read the same in both languages (brand names, units) are omitted.
 import { VI_SECURITY } from './i18n.vi.security';
 import { VI_EXAM } from './i18n.vi.exam';
+import { VI_FRIENDS } from './i18n.vi.friends';
 
 export const VI: Record<string, string> = {
   "Network check": "Kiểm tra mạng",
@@ -41,6 +42,7 @@ export const VI: Record<string, string> = {
   "Unable to change the start-at-login setting": "Không đổi được cài đặt mở khi đăng nhập",
   ...VI_SECURITY,
   ...VI_EXAM,
+  ...VI_FRIENDS,
   "Unable to respond to the invitation": "Không thể phản hồi lời mời",
   "Unable to stop sharing": "Không thể dừng chia sẻ",
   "Workspace": "Làm việc",

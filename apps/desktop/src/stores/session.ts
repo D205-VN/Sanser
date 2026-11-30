@@ -22,7 +22,8 @@ export interface SessionState {
   /** Set after a correct password on a new computer, or a sign-up: a code
    *  was emailed to `emailHint` (masked) and must be entered. */
   emailCode: { expiresAt: number; emailHint: string; purpose: EmailCodePurpose } | null;
-  guest: { hostName: string; deviceId: string } | null;
+  /** `friend`: joined a friend's computer while signed in; leaving returns to the account. */
+  guest: { hostName: string; deviceId: string; friend?: boolean } | null;
 }
 
 interface SavedAuth {
@@ -55,6 +56,11 @@ function emailChallenge(error: unknown): unknown {
   }
   return error;
 }
+/** The signed-in account, kept aside while this computer is on a friend's. */
+let suspended: {
+  api: ApiClient; accessToken: string | null; refreshToken: string | null; savedAuth: SavedAuth | null;
+  rememberSignIn: boolean; credentialSaved: boolean; state: SessionState;
+} | null = null;
 let authWrites = Promise.resolve();
 let authGeneration = 0;
 
@@ -372,9 +378,55 @@ function createSessionStore() {
         throw error;
       }
     },
+    /** Joins a friend's computer with a token scoped to that one session.
+     *  The account is kept in memory (and in the keychain) and comes back
+     *  with `endGuest`. */
+    async startFriend(
+      connect: (client: ApiClient) => Promise<GuestRedemption>,
+      /** Runs with the account still active, once the request exists (e.g. take Host offline). */
+      prepare: () => Promise<void> = () => Promise.resolve()
+    ): Promise<GuestRedemption> {
+      const current = get(store);
+      const accountApi = api;
+      if (current.mode !== 'cloud' || !accountApi) throw new Error('Sign in is required');
+      store.update((state) => ({ ...state, busy: true, error: null }));
+      let result: GuestRedemption;
+      try {
+        result = await connect(accountApi);
+      } catch (error) {
+        store.update((state) => ({ ...state, busy: false }));
+        throw error;
+      }
+      // Signed out meanwhile: the unanswered request expires on its own.
+      if (api !== accountApi || get(store).mode !== 'cloud') throw new Error('The request was cancelled');
+      await prepare().catch(() => undefined);
+      if (api !== accountApi || get(store).mode !== 'cloud') throw new Error('The request was cancelled');
+      suspended = { api: accountApi, accessToken, refreshToken, savedAuth, rememberSignIn, credentialSaved, state: { ...get(store), busy: false } };
+      ++authGeneration;
+      api = makeClient(accountApi.serverUrl);
+      accessToken = result.accessToken;
+      refreshToken = null;
+      savedAuth = null;
+      store.set({ ...initial, ready: true, mode: 'guest', serverUrl: accountApi.serverUrl,
+        guest: { hostName: result.hostName, deviceId: result.deviceId, friend: true } });
+      diagnostics.add({ level: 'info', category: 'auth', message: 'Joined a friend\'s computer' });
+      return result;
+    },
     endGuest(): void {
       if (get(store).mode !== 'guest') return;
       ++authGeneration;
+      const previous = suspended;
+      suspended = null;
+      if (previous) {
+        api = previous.api;
+        accessToken = previous.accessToken;
+        refreshToken = previous.refreshToken;
+        savedAuth = previous.savedAuth;
+        rememberSignIn = previous.rememberSignIn;
+        credentialSaved = previous.credentialSaved;
+        store.set(previous.state);
+        return;
+      }
       api = null;
       accessToken = null;
       const current = get(store);

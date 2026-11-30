@@ -37,6 +37,8 @@ pub struct AppState {
     pub exam_heartbeat_limiter: RateLimiter,
     /// Exam code attempts per account.
     pub exam_join_limiter: RateLimiter,
+    /// Friend-code lookups per account, so codes cannot be guessed.
+    pub friend_add_limiter: RateLimiter,
     /// Screens sent between heartbeats, per exam seat.
     pub exam_screen_limiter: RateLimiter,
     pub exam_watched_screen_limiter: RateLimiter,
@@ -80,6 +82,7 @@ impl AppState {
             exam_live: Arc::default(),
             exam_heartbeat_limiter: RateLimiter::new(40, Duration::from_secs(60)),
             exam_join_limiter: RateLimiter::new(20, Duration::from_secs(600)),
+            friend_add_limiter: RateLimiter::new(20, Duration::from_secs(600)),
             exam_screen_limiter: RateLimiter::new(90, Duration::from_secs(60)),
             // Four a second while the supervisor has the student open.
             exam_watched_screen_limiter: RateLimiter::new(320, Duration::from_secs(60)),

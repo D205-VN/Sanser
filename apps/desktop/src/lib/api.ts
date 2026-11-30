@@ -3,6 +3,9 @@ import type {
   AuthResult,
   ConnectionSession,
   CreatedGuestGrant,
+  FriendComputer,
+  FriendsOverview,
+  Friend,
   GuestDeviceInfo,
   GuestGrant,
   GuestRedemption,
@@ -135,7 +138,7 @@ interface RawSession extends Omit<Partial<ConnectionSession>, 'createdAt' | 'upd
   createdAt?: string | number;
   updatedAt?: string | number;
   mediaCredential?: string;
-  guest?: { name?: unknown } | null;
+  guest?: { name?: unknown; friend?: unknown } | null;
 }
 
 function dateString(value: string | number | null | undefined): string | null {
@@ -194,7 +197,7 @@ function normalizeConnectionSession(raw: RawSession): ConnectionSession {
     address: raw.address,
     port: raw.port,
     sessionToken: raw.sessionToken ?? raw.mediaCredential,
-    ...(raw.guest && typeof raw.guest.name === 'string' ? { guest: { name: raw.guest.name } } : {})
+    ...(raw.guest && typeof raw.guest.name === 'string' ? { guest: { name: raw.guest.name, ...(raw.guest.friend === true ? { friend: true } : {}) } } : {})
   };
 }
 
@@ -512,6 +515,46 @@ export class ApiClient {
   async redeemGuestCode(accessCode: string, password: string, guestName: string, device: GuestDeviceInfo): Promise<GuestRedemption> {
     const result = await this.request<Omit<GuestRedemption, 'session'> & { session: RawSession }>('/api/v2/guest/redeem', {
       method: 'POST', body: { accessCode, password, guestName, device }, authenticated: false
+    });
+    return { ...result, session: normalizeConnectionSession(result.session) };
+  }
+
+  async friends(): Promise<FriendsOverview> {
+    return this.request('/api/v2/friends');
+  }
+
+  /** Sends a friend request, or answers theirs if they already asked you. */
+  async addFriend(code: string): Promise<Friend> {
+    return this.request('/api/v2/friends', { method: 'POST', body: { code } });
+  }
+
+  async acceptFriend(id: string): Promise<Friend> {
+    return this.request(`/api/v2/friends/${encodeURIComponent(id)}/accept`, { method: 'POST' });
+  }
+
+  /** Declines, cancels or ends a friendship; their connections end at once. */
+  async removeFriend(id: string): Promise<void> {
+    await this.request(`/api/v2/friends/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  }
+
+  async newFriendCode(): Promise<FriendsOverview> {
+    return this.request('/api/v2/friends/code', { method: 'POST' });
+  }
+
+  async friendComputers(id: string): Promise<FriendComputer[]> {
+    return this.request(`/api/v2/friends/${encodeURIComponent(id)}/computers`);
+  }
+
+  async setFriendAccess(id: string, hostDeviceId: string, shared: boolean, allowControl: boolean): Promise<Friend> {
+    return this.request(`/api/v2/friends/${encodeURIComponent(id)}/access`, {
+      method: 'PUT', body: { hostDeviceId, shared, allowControl }
+    });
+  }
+
+  /** Asks to connect to a friend's computer. The answer carries a token for that one session. */
+  async connectToFriend(hostDeviceId: string, requesterDeviceId: string, networkMode: NetworkMode): Promise<GuestRedemption> {
+    const result = await this.request<Omit<GuestRedemption, 'session'> & { session: RawSession }>('/api/v2/friends/connect', {
+      method: 'POST', body: { hostDeviceId, requesterDeviceId, networkMode }
     });
     return { ...result, session: normalizeConnectionSession(result.session) };
   }

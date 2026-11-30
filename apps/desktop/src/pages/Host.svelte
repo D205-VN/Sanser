@@ -61,14 +61,18 @@
     catch (error) { actionError = error instanceof Error ? error.message : $t('Unable to save host settings'); }
   }
 
-  // Guests start view-only; the host opts in to control per request.
+  // Guests start view-only; the host opts in to control per request. A
+  // friend's request starts from what this computer is shared with.
   let guestControl = $state<Record<string, boolean>>({});
+  function allowsControl(request: ConnectionSession): boolean {
+    return guestControl[request.id] ?? (request.guest?.friend === true && request.accessMode === 'control');
+  }
 
   async function acceptRequest(request: ConnectionSession, trust = false): Promise<void> {
     actionError = null;
     try {
       const accepted = request.guest
-        ? await host.accept(request.id, { allowControl: guestControl[request.id] === true })
+        ? await host.accept(request.id, { allowControl: allowsControl(request) })
         : await host.accept(request.id);
       if (trust) {
         try {
@@ -162,8 +166,8 @@
           {#each pendingSessions as request (request.id)}
             {#if request.guest}
             <div>
-              <span><strong>{$t('Guest: {name}', { name: request.guest.name })}</strong><span>{$t('Joined with your support code · no Sanser account')}</span>
-                <label class="remember-sign-in"><input type="checkbox" checked={guestControl[request.id] === true} onchange={(event) => { guestControl = { ...guestControl, [request.id]: (event.currentTarget as HTMLInputElement).checked }; }} /><span>{$t('Allow control of keyboard and mouse')}</span></label></span>
+              <span>{#if request.guest.friend}<strong>{$t('Friend: {name}', { name: request.guest.name })}</strong><span>{$t('From a friend’s Sanser account · you shared this computer with them')}</span>{:else}<strong>{$t('Guest: {name}', { name: request.guest.name })}</strong><span>{$t('Joined with your support code · no Sanser account')}</span>{/if}
+                <label class="remember-sign-in"><input type="checkbox" checked={allowsControl(request)} onchange={(event) => { guestControl = { ...guestControl, [request.id]: (event.currentTarget as HTMLInputElement).checked }; }} /><span>{$t('Allow control of keyboard and mouse')}</span></label></span>
               <span class="button-row">
                 <button class="button small primary" disabled={$host.actionSessionId !== null} onclick={() => acceptRequest(request)}>{$host.actionSessionId === request.id ? $t('Accepting…') : $t('Accept')}</button>
                 <button class="button small danger" disabled={$host.actionSessionId !== null} onclick={() => rejectRequest(request)}>{$t('Reject')}</button>
@@ -190,7 +194,7 @@
       <div class="panel-heading"><span class="panel-icon"><Icon name="session" /></span><div><h2 class="card-title">{$t('Current client')}</h2><p class="card-subtitle">{$t('The computer currently accessing your screen.')}</p></div></div>
       {#if activeSession}
         <div class="empty compact-empty"><div>
-          <h3>{activeSession.guest ? $t('Guest: {name}', { name: activeSession.guest.name }) : $t('Client {id}', { id: activeSession.requesterDeviceId.slice(0, 8) })}</h3>
+          <h3>{activeSession.guest ? $t(activeSession.guest.friend ? 'Friend: {name}' : 'Guest: {name}', { name: activeSession.guest.name }) : $t('Client {id}', { id: activeSession.requesterDeviceId.slice(0, 8) })}</h3>
           <p>{activeSession.requesterReadyAt ? ($host.engineRunning ? $t('Screen sharing has started.') : $host.failedP2pSessionId === activeSession.id ? $t('Connection failed. You can try again.') : $t('Starting screen sharing…')) : $t('Waiting for the other computer…')}</p>
           <span class="button-row">
             {#if $host.failedP2pSessionId === activeSession.id}<button class="button primary" disabled={$host.actionSessionId !== null || $host.launchingSessionId !== null} onclick={retryActiveSession}>{$t('Retry connection')}</button>{/if}

@@ -5,6 +5,7 @@ pub mod devices;
 pub mod docs;
 pub mod email_verification;
 pub mod exams;
+pub mod friends;
 pub mod guest;
 pub mod history;
 pub mod network;

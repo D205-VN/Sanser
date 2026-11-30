@@ -634,7 +634,9 @@ pub(crate) fn same_computers(user: &str, ids: &str) -> String {
 
 /// Locks the device records of these computers (in id order, so two
 /// requests never wait on each other) and says whether any of them is in a
-/// remote session, hosts a sharing group or holds a sharing seat.
+/// remote session, hosts a sharing group or holds a sharing seat. A friend
+/// connection lives in the other account, so it is found through the grant
+/// that names this computer's own client record.
 pub(crate) async fn computers_busy(
     transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     user_id: &str,
@@ -661,7 +663,9 @@ pub(crate) async fn computers_busy(
     sqlx::query_scalar::<_, bool>(&format!(
         "SELECT EXISTS(SELECT 1 FROM connection_sessions WHERE user_id = $1 AND state IN ('pending','accepted') \
          AND (requester_device_id IN ({records}) OR host_device_id IN ({records}))) \
-         OR EXISTS(SELECT 1 FROM sharing_groups WHERE host_device_id IN ({records}) AND state IN ('preparing','active')){seats}"
+         OR EXISTS(SELECT 1 FROM sharing_groups WHERE host_device_id IN ({records}) AND state IN ('preparing','active')) \
+         OR EXISTS(SELECT 1 FROM guest_access_grants g JOIN connection_sessions s ON s.id = g.session_id \
+            WHERE g.friend_device_id IN ({records}) AND s.state IN ('pending','accepted')){seats}"
     ))
     .bind(user_id)
     .bind(&ids)

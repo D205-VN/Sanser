@@ -773,6 +773,7 @@ fn row_to_session(row: sqlx::postgres::PgRow) -> Result<ConnectionSession, AppEr
                         .try_get::<Option<String>, _>("guest_name")
                         .map_err(AppError::from_db)?
                         .unwrap_or_else(|| "Guest".into()),
+                    friend: row.try_get("friend").map_err(AppError::from_db)?,
                 })
             })
             .transpose()?,

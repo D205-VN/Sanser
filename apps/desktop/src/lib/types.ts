@@ -1,8 +1,8 @@
-export const SANSER_VERSION = '2.3.39' as const;
+export const SANSER_VERSION = '2.3.40' as const;
 export const PROTOCOL_VERSION = 2 as const;
 export const NATIVE_PROTOCOL = 'Native direct' as const;
 
-export type Page = 'computers' | 'host' | 'session' | 'history' | 'exam' | 'settings' | 'diagnostics' | 'about';
+export type Page = 'computers' | 'friends' | 'host' | 'session' | 'history' | 'exam' | 'settings' | 'diagnostics' | 'about';
 export type SettingsSection =
   | 'general'
   | 'stream'
@@ -260,7 +260,8 @@ export interface ConnectionSession {
   sessionToken?: string;
   credentialExpiresAt?: number;
   /** Present when the requester is a guest without an account. */
-  guest?: { name: string };
+  /** `friend`: a friend's account asked, not a one-time code. */
+  guest?: { name: string; friend?: boolean };
 }
 
 export interface CreatedGuestGrant {
@@ -450,4 +451,31 @@ export interface BlockedApp {
   /** macOS bundle identifier (com.google.Chrome) or Windows executable name (chrome.exe). */
   id: string;
   name: string;
+}
+
+/** A friend: another account that may use computers you share, and share theirs. */
+export interface Friend {
+  id: string;
+  name: string;
+  /** `incoming`: they asked you. `outgoing`: you asked them. */
+  state: 'accepted' | 'incoming' | 'outgoing';
+  createdAt: number;
+  acceptedAt?: number;
+  /** Your computers this friend may connect to. */
+  shared: { hostDeviceId: string; allowControl: boolean }[];
+}
+
+export interface FriendsOverview {
+  /** Read to a friend, e.g. `ABCD-2345`. */
+  code: string;
+  friends: Friend[];
+}
+
+/** A computer a friend shares with you. */
+export interface FriendComputer {
+  id: string;
+  name: string;
+  platform: string;
+  online: boolean;
+  allowControl: boolean;
 }

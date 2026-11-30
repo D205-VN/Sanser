@@ -12,6 +12,8 @@
   let { runtime }: { runtime: RuntimeStatus } = $props();
   let leaving = $state(false);
   const status = $derived($connection.session?.status ?? null);
+  // On a friend's computer the account comes back when the session ends.
+  const friend = $derived($session.guest?.friend === true);
   // A revoked guest token also means the host ended the session.
   const ended = $derived(status === null || $connection.sessionGone || ['rejected', 'disconnected', 'expired', 'closed', 'failed'].includes(status));
 
@@ -43,16 +45,16 @@
 
 <div class="guest-shell">
   <header class="titlebar">
-    <div class="title-context"><BrandMark size={24} label="Sanser" /><strong>{$t('Support session')}</strong><span class="breadcrumb-divider" aria-hidden="true">/</span><span>{$t('Connecting to {name}', { name: $session.guest?.hostName ?? '' })}</span></div>
+    <div class="title-context"><BrandMark size={24} label="Sanser" /><strong>{friend ? $t('Friend’s computer') : $t('Support session')}</strong><span class="breadcrumb-divider" aria-hidden="true">/</span><span>{$t('Connecting to {name}', { name: $session.guest?.hostName ?? '' })}</span></div>
     <div class="title-actions"><LanguageToggle /><button class="button small ghost" disabled={leaving} onclick={leave}>{leaving ? $t('Leaving…') : $t('Leave')}</button></div>
   </header>
   <main class="page-scroll">
     {#if status === 'pending'}<div class="notice" role="status">{$t('Waiting for the other person to accept. You will only see their screen after they accept.')}</div>{/if}
     {#if ended}
       <div class="empty"><div>
-        <h3>{status === 'rejected' ? $t('The other person declined the request.') : status === 'expired' ? $t('The request was not answered in time.') : $t('The support session has ended.')}</h3>
-        <p class="muted" role="status">{$t('Returning to the sign-in screen…')}</p>
-        <button class="button primary" disabled={leaving} onclick={leave}>{$t('Back to sign in')}</button>
+        <h3>{status === 'rejected' ? $t('The other person declined the request.') : status === 'expired' ? $t('The request was not answered in time.') : friend ? $t('The session has ended.') : $t('The support session has ended.')}</h3>
+        <p class="muted" role="status">{friend ? $t('Returning to your account…') : $t('Returning to the sign-in screen…')}</p>
+        <button class="button primary" disabled={leaving} onclick={leave}>{friend ? $t('Back to my account') : $t('Back to sign in')}</button>
       </div></div>
     {:else}
       <ActiveSession {runtime} navigate={() => undefined} />

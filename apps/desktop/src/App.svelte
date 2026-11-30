@@ -9,6 +9,7 @@
   import ActiveSession from './pages/ActiveSession.svelte';
   import About from './pages/About.svelte';
   import Computers from './pages/Computers.svelte';
+  import Friends from './pages/Friends.svelte';
   import Host from './pages/Host.svelte';
   import History from './pages/History.svelte';
   import HostRecordingNotice from './components/HostRecordingNotice.svelte';
@@ -87,6 +88,7 @@
 
   const pageMeta: Record<Page, { section: string; label: string }> = {
     computers: { section: tk('Workspace'), label: tk('Computers') },
+    friends: { section: tk('Workspace'), label: tk('Friends') },
     host: { section: tk('Workspace'), label: tk('Host') },
     session: { section: tk('Workspace'), label: tk('Active session') },
     history: { section: tk('Workspace'), label: tk('History') },
@@ -306,6 +308,7 @@
         {#if !browserOnline}<div class="notice warning" role="status">{$t('You are offline. Check your connection; your saved settings are still available.')}</div>{/if}
         <div class="persistent-session" hidden={page !== 'session'}><ActiveSession {runtime} {navigate} /></div>
         {#if page === 'computers'}<Computers {runtime} {navigate} />
+        {:else if page === 'friends'}<Friends {runtime} />
         {:else if page === 'host'}<Host {runtime} />
         {:else if page === 'history'}<History />
         {:else if page === 'exam'}<Exam />

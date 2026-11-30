@@ -151,4 +151,38 @@ describe('email code sign-in', () => {
     expect(get(session).mode).toBe('signedOut');
     expect(session.client()).toBeNull();
   });
+  it('joins a friend\'s computer with a scoped token and gets the account back afterwards', async () => {
+    const pending = { id: 's2', requesterDeviceId: 't1', hostDeviceId: 'h2', state: 'pending', accessMode: 'control', guest: { name: 'Bob', friend: true } };
+    const fetchMock = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(json(tokens))
+      .mockResolvedValueOnce(json({ accessToken: 'friend-token', accessExpiresAt: 1, deviceId: 't1', hostName: 'Alice PC', session: pending }, 201))
+      .mockResolvedValueOnce(json(pending))
+      .mockResolvedValueOnce(json({ items: [], nextCursor: null }));
+    vi.stubGlobal('fetch', fetchMock);
+    const { session } = await import('./session');
+    await session.login(origin, 'test@example.test', 'StrongPass123');
+    const accountClient = session.client();
+    const order: string[] = [];
+    const result = await session.startFriend(
+      (client) => { order.push('connect'); return client.connectToFriend('h2', 'c1', 'auto'); },
+      () => { order.push(`prepare:${get(session).mode}`); return Promise.resolve(); }
+    );
+    // The account was still active while preparing (Host goes offline with its own token).
+    expect(order).toEqual(['connect', 'prepare:cloud']);
+    expect(result.session.guest).toEqual({ name: 'Bob', friend: true });
+    expect(get(session).mode).toBe('guest');
+    expect(get(session).guest).toEqual({ hostName: 'Alice PC', deviceId: 't1', friend: true });
+    const [connectUrl, connectInit] = fetchMock.mock.calls[1] ?? [];
+    expect(connectUrl).toBe(`${origin}/api/v2/friends/connect`);
+    expect(new Headers(connectInit?.headers).get('Authorization')).toBe('Bearer access');
+    expect(JSON.parse(connectInit?.body as string)).toEqual({ hostDeviceId: 'h2', requesterDeviceId: 'c1', networkMode: 'auto' });
+    await session.client()?.getSession('s2');
+    expect(new Headers(fetchMock.mock.calls[2]?.[1]?.headers).get('Authorization')).toBe('Bearer friend-token');
+    session.endGuest();
+    expect(get(session).mode).toBe('cloud');
+    expect(get(session).account).toEqual(account);
+    expect(session.client()).toBe(accountClient);
+    await session.client()?.devices();
+    expect(new Headers(fetchMock.mock.calls[3]?.[1]?.headers).get('Authorization')).toBe('Bearer access');
+  });
 });

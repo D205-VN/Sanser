@@ -148,6 +148,9 @@ pub struct SessionGuest {
     #[serde(skip)]
     pub grant_id: String,
     pub name: String,
+    /// A friend's account, not a one-time code.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub friend: bool,
 }
 
 #[derive(Debug, Clone, Copy, Default, Eq, PartialEq, Serialize, Deserialize)]
