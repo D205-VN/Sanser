@@ -62,12 +62,19 @@ private final class EncodedFrames {
         }
         precondition(done.wait(timeout:.now()+5) == .success)
         // The UI has not run while all frames decoded. Only one image is pending.
-        Thread.sleep(forTimeInterval:0.1);pump(0.15)
+        // Wait for the decoder itself, not a fixed time: CI virtual Macs have no
+        // hardware decoder and are far slower than a real one.
+        let decoded=Date(timeIntervalSinceNow:10)
+        while (decoder.stats()["iOSDecodedFrames"] ?? 0)<24 && Date()<decoded{Thread.sleep(forTimeInterval:0.005)}
+        precondition(decoder.stats()["iOSDecodedFrames"]==24,"Decoder did not finish the chain: \(decoder.stats())")
+        pump(0.15)
         precondition(presented==1,"Decoded frames accumulated on the UI queue: \(presented)")
         decoder.reset();pump(0.05)
         decoder.push(encoded.frames[0],key:true,stream:stream);pump(0.05)
         precondition(presented==1,"An old session frame reached the new stream")
-        decoder.push(encoded.frames[0],key:true,stream:decoder.stream());pump(0.15)
+        decoder.push(encoded.frames[0],key:true,stream:decoder.stream())
+        let resumed=Date(timeIntervalSinceNow:10)
+        while presented<2 && Date()<resumed{pump(0.01)}
         precondition(presented==2,"Decoder did not restart after reset")
         decoder.reset();pump(0.05)
         // Production iOS presentation polls on its display link. A busy layer
