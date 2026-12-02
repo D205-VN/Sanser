@@ -1421,6 +1421,103 @@
     ]
    }
   },
+  "/api/v2/sessions/{id}/stream": {
+   "post": {
+    "tags": [
+     "Sessions"
+    ],
+    "summary": "Change the stream of a running session",
+    "operationId": "post_api_v2_sessions_id_stream",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/UpdateStreamRequest"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "The updated session.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ConnectionSession"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Authentication is required.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation failed.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "Not found.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "429": {
+      "description": "Too many requests.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "409": {
+      "description": "The session is no longer active or a device does not support the codec.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearerAuth": []
+     }
+    ],
+    "description": "The requester changes its quality, codec or Custom values. The host uses them when the requester starts its next native generation."
+   }
+  },
   "/api/v2/sessions/{id}/native-started": {
    "post": {
     "tags": [
@@ -7363,6 +7460,41 @@
     "required": [
      "seconds"
     ]
+   },
+   "UpdateStreamRequest": {
+    "type": "object",
+    "description": "Only the requester of a session that is not part of a sharing group may change it. requestedStream is kept only with qualityProfile custom.",
+    "properties": {
+     "deviceId": {
+      "type": "string"
+     },
+     "qualityProfile": {
+      "type": "string",
+      "enum": [
+       "auto",
+       "competitive",
+       "balanced",
+       "quality",
+       "custom"
+      ]
+     },
+     "requestedCodec": {
+      "type": "string",
+      "enum": [
+       "auto",
+       "h264",
+       "hevc"
+      ]
+     },
+     "requestedStream": {
+      "$ref": "#/components/schemas/RequestedStream"
+     }
+    },
+    "required": [
+     "deviceId",
+     "qualityProfile"
+    ],
+    "additionalProperties": false
    }
   }
  }

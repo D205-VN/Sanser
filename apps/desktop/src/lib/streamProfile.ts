@@ -41,3 +41,29 @@ export function resolveStreamSize(resolution: Preferences['stream']['resolution'
     default: return { width: 1920, height: 1080 };
   }
 }
+
+export interface SessionStreamChange {
+  qualityProfile: QualityProfile;
+  requestedCodec: Preferences['stream']['codec'];
+  requestedStream?: RequestedStream;
+}
+
+/**
+ * What a running session must change to match the viewer's settings, or
+ * null when it already matches. The host only reads these values when the
+ * viewer opens a new native generation, so a change means a quick reconnect.
+ */
+export function sessionStreamChange(
+  stream: Preferences['stream'],
+  session: { qualityProfile: QualityProfile; requestedCodec: Preferences['stream']['codec']; requestedStream?: RequestedStream }
+): SessionStreamChange | null {
+  const requestedStream = requestedStreamOf(stream);
+  const same = stream.profile === session.qualityProfile && stream.codec === session.requestedCodec &&
+    (stream.profile !== 'custom' || (
+      session.requestedStream?.resolution === requestedStream?.resolution &&
+      session.requestedStream?.fps === requestedStream?.fps &&
+      session.requestedStream?.bitrateMbps === requestedStream?.bitrateMbps
+    ));
+  if (same) return null;
+  return { qualityProfile: stream.profile, requestedCodec: stream.codec, ...(requestedStream ? { requestedStream } : {}) };
+}

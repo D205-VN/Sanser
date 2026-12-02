@@ -1,6 +1,7 @@
 <script lang="ts">
   import { t, tk } from '../lib/i18n';
   import { onMount } from 'svelte';
+  import { get } from 'svelte/store';
   import Icon from '../components/Icon.svelte';
   import GroupVoice from '../components/GroupVoice.svelte';
   import SessionTextTools from '../components/SessionTextTools.svelte';
@@ -11,7 +12,7 @@
   import SessionRecording from '../components/SessionRecording.svelte';
   import StatusPill from '../components/StatusPill.svelte';
   import { engineStatus, launchEngine, startRelay, stopEngine, stopRelay, routeRecoveryPlan, type RouteRecoveryEvidence } from '../lib/platform';
-  import { resolveStreamProfile, resolveStreamSize } from '../lib/streamProfile';
+  import { resolveStreamProfile, resolveStreamSize, sessionStreamChange } from '../lib/streamProfile';
   import { ApiError } from '../lib/api';
   import { coordinateP2pConnection, directCheckFailure, releaseP2pConnection } from '../lib/p2pSignaling';
   import type { ConnectionSession, Page, RuntimeStatus } from '../lib/types';
@@ -423,6 +424,43 @@
     }
   }
 
+  // Quality chosen in Settings while connected applies to this session: the
+  // server records it and a quick reconnect makes the host encode with it.
+  let streamTimer: number | null = null;
+  let failedStreamKey: string | null = null;
+  let applyingStream = $state(false);
+  const pendingStream = $derived(
+    sessionState && sessionState.status === 'accepted' && sessionState.transport === 'native' && !sessionState.sharingId && $session.mode !== 'guest'
+      ? sessionStreamChange($preferences.stream, sessionState) : null
+  );
+  $effect(() => {
+    const change = pendingStream;
+    const target = sessionState;
+    const key = change && target ? `${target.id}:${JSON.stringify(change)}` : null;
+    if (streamTimer !== null) { window.clearTimeout(streamTimer); streamTimer = null; }
+    if (!key || !change || !target || key === failedStreamKey || applyingStream || !$connection.engineRunning) return;
+    // Wait for the bitrate slider to settle before reconnecting.
+    streamTimer = window.setTimeout(() => { streamTimer = null; void applyStream(target, change, key); }, 1_200);
+  });
+
+  async function applyStream(target: ConnectionSession, change: NonNullable<typeof pendingStream>, key: string): Promise<void> {
+    const api = session.client();
+    const deviceId = $presence.deviceId;
+    if (!api || !deviceId || applyingStream || disconnecting || recoveryInFlight || $connection.busy || $connection.session?.id !== target.id) return;
+    applyingStream = true;
+    try {
+      await api.updateSessionStream(target.id, deviceId, change);
+      diagnostics.add({ level: 'info', category: 'session', message: 'Applying the new quality; the remote window will reopen', details: { profile: change.qualityProfile, codec: change.requestedCodec, ...(change.requestedStream ?? {}) } });
+      if (get(connection).session?.id !== target.id) return;
+      if (!(await recoverRoute(target, null, true))) await connection.refresh(api);
+    } catch (error) {
+      failedStreamKey = key;
+      localError = error instanceof Error ? error.message : $t('Unable to apply the new quality to this session');
+    } finally {
+      applyingStream = false;
+    }
+  }
+
   const endedStatuses: ConnectionSession['status'][] = ['rejected', 'disconnected', 'expired', 'closed', 'failed'];
 
   // The server already ended this viewer's session; close the view locally.
@@ -575,6 +613,7 @@
       componentActive = false;
       negotiationController?.abort();
       window.clearInterval(timer);
+      if (streamTimer !== null) window.clearTimeout(streamTimer);
     };
   });
 </script>

@@ -216,14 +216,14 @@
     <div class="settings-content">
       {#if active === 'stream'}
         <article class="card card-body settings-card stack">
-          <div><h2 class="card-title">{$t('Quality')}</h2><p class="card-subtitle">{$t('Choose the default quality for new connections.')}</p></div>
+          <div><h2 class="card-title">{$t('Quality')}</h2><p class="card-subtitle">{$t('Choose the quality for new connections and the current session. A running session reconnects briefly to apply it.')}</p></div>
           <div class="profile-grid">
             {#each [
               ['auto', $t('Auto'), $t('Up to 1920 × 1200 at 60 FPS · 25 Mb/s.')],
               ['competitive', $t('Ultra Low Latency'), $t('Auto resolution at 60 FPS · 25 Mb/s. Latest frame, adaptive recovery.')],
               ['balanced', $t('Balanced'), $t('1080p at 60 FPS · 20 Mb/s.')],
               ['quality', $t('Quality'), $t('1440p at 60 FPS · 40 Mb/s.')],
-              ['custom', $t('Custom'), $t('Use Video settings. The host controls custom capture quality.')]
+              ['custom', $t('Custom'), $t('Use your Video settings.')]
             ] as profile}
               <button class="profile-option" class:active={$preferences.stream.profile === profile[0]} onclick={() => saveStream({ profile: profile[0] as QualityProfile })}><strong>{profile[1]}</strong><span>{profile[2]}</span></button>
             {/each}

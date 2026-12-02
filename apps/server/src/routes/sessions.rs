@@ -178,6 +178,89 @@ pub async fn quality(
     }
 }
 
+/// The requester changes its stream while the session runs. The host reads
+/// the new values when the requester starts its next native generation.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct UpdateStreamRequest {
+    device_id: String,
+    quality_profile: String,
+    #[serde(default = "default_codec")]
+    requested_codec: String,
+    #[serde(default)]
+    requested_stream: Option<crate::models::RequestedStream>,
+}
+
+pub async fn update_stream(
+    State(state): State<AppState>,
+    auth: AuthContext,
+    Path(value): Path<String>,
+    ApiJson(request): ApiJson<UpdateStreamRequest>,
+) -> Result<Json<ConnectionSession>, AppError> {
+    let id = validate_uuid(&value, "sessionId")?;
+    let device = validate_uuid(&request.device_id, "deviceId")?;
+    auth.require_device(&device)?;
+    let quality_profile = normalize_quality(&request.quality_profile)?;
+    let requested_codec = normalize_codec(&request.requested_codec)?;
+    let requested_stream = match request.requested_stream.as_ref() {
+        Some(stream) if quality_profile == "custom" => Some(validate_requested_stream(stream)?),
+        _ => None,
+    };
+    let current = fetch_owned(&state, &auth.user_id, &id).await?;
+    if current.requester_device_id != device {
+        return Err(AppError::NotFound);
+    }
+    if current.sharing_id.is_some() || !matches!(current.state.as_str(), "pending" | "accepted") {
+        return Err(AppError::Conflict("the session is no longer active".into()));
+    }
+    if requested_codec != "auto" {
+        let host = devices::fetch_owned(&state, &auth.user_id, &current.host_device_id).await?;
+        let requester = devices::fetch_owned(&state, &auth.user_id, &device).await?;
+        if !host.codecs.iter().any(|codec| codec == &requested_codec)
+            || !requester
+                .codecs
+                .iter()
+                .any(|codec| codec == &requested_codec)
+        {
+            return Err(AppError::Conflict(format!(
+                "both devices must support {requested_codec}"
+            )));
+        }
+        if native_wire_protocol(&host, &requester)? == "snv2" && requested_codec == "hevc" {
+            return Err(AppError::Conflict(
+                "Cross-platform sessions currently require H.264 or Auto".into(),
+            ));
+        }
+    }
+    let changed = sqlx::query(
+        "UPDATE connection_sessions SET quality_profile=$1, requested_codec=$2, \
+         requested_resolution=$3, requested_fps=$4, requested_bitrate_mbps=$5, updated_at=$6 \
+         WHERE id=$7 AND user_id=$8 AND requester_device_id=$9 AND sharing_id IS NULL \
+           AND state IN ('pending', 'accepted')",
+    )
+    .bind(&quality_profile)
+    .bind(&requested_codec)
+    .bind(
+        requested_stream
+            .as_ref()
+            .map(|stream| stream.resolution.clone()),
+    )
+    .bind(requested_stream.as_ref().map(|stream| stream.fps))
+    .bind(requested_stream.as_ref().map(|stream| stream.bitrate_mbps))
+    .bind(now_unix())
+    .bind(&id)
+    .bind(&auth.user_id)
+    .bind(&device)
+    .execute(&state.pool)
+    .await
+    .map_err(AppError::from_db)?
+    .rows_affected();
+    if changed != 1 {
+        return Err(AppError::Conflict("the session is no longer active".into()));
+    }
+    Ok(Json(fetch_owned(&state, &auth.user_id, &id).await?))
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ListSessionsQuery {

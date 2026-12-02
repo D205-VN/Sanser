@@ -28,6 +28,7 @@ import type { LoginDevice } from './platform';
 import type { ExamApp, ExamHeartbeat, ExamPolicy, ExamRoom, ExamRoomDetail, ExamScreen, ExamScreenPace } from './exam';
 import type { HostMeasurement, StreamAdvice, StreamAdviceRequest } from './streamAdvisor';
 import type { SessionQuality } from './sessionQuality';
+import type { SessionStreamChange } from './streamProfile';
 
 export class ApiError extends Error {
   constructor(
@@ -427,6 +428,15 @@ export class ApiClient {
         ...(accessMode === 'view-only' ? { accessMode } : {}),
         // Only Custom carries values; the server ignores them otherwise.
         ...(qualityProfile === 'custom' && requestedStream ? { requestedStream } : {}) }
+    });
+    return normalizeConnectionSession(response);
+  }
+
+  /** The viewer changes quality while connected; the host uses it after the next reconnect. */
+  async updateSessionStream(id: string, deviceId: string, change: SessionStreamChange): Promise<ConnectionSession> {
+    const response = await this.request<RawSession>(`/api/v2/sessions/${encodeURIComponent(id)}/stream`, {
+      method: 'POST',
+      body: { deviceId, ...change }
     });
     return normalizeConnectionSession(response);
   }

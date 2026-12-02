@@ -1,6 +1,6 @@
 [package]
 name = "sanser-desktop"
-version = "2.3.41"
+version = "2.3.42"
 description = "Sanser low-latency remote desktop shell"
 edition.workspace = true
 license.workspace = true

@@ -1393,6 +1393,55 @@ async fn devices_and_session_state_machine_enforce_ownership() {
     assert_eq!(accepted.0, StatusCode::OK, "{}", accepted.1);
     assert_eq!(accepted.1["state"], "accepted");
     assert_eq!(accepted.1["selectedTransport"], "native");
+    // The requester changes quality during the session; the host's queue
+    // shows the new values, and Custom values go away with a preset.
+    let stream_url = format!("/api/v2/sessions/{session_id}/stream");
+    let host_cannot = server
+        .request(
+            Method::POST,
+            &stream_url,
+            Some(json!({"deviceId":host_id,"qualityProfile":"quality"})),
+            Some(access),
+        )
+        .await;
+    assert_eq!(host_cannot.0, StatusCode::NOT_FOUND, "{}", host_cannot.1);
+    let changed = server
+        .request(
+            Method::POST,
+            &stream_url,
+            Some(
+                json!({"deviceId":requester_id,"qualityProfile":"quality","requestedCodec":"h264"}),
+            ),
+            Some(access),
+        )
+        .await;
+    assert_eq!(changed.0, StatusCode::OK, "{}", changed.1);
+    assert_eq!(changed.1["qualityProfile"], "quality");
+    assert_eq!(changed.1["requestedCodec"], "h264");
+    assert!(changed.1.get("requestedStream").is_none());
+    let custom = server
+        .request(
+            Method::POST,
+            &stream_url,
+            Some(json!({"deviceId":requester_id,"qualityProfile":"custom","requestedStream":{"resolution":"720p","fps":30,"bitrateMbps":9}})),
+            Some(access),
+        )
+        .await;
+    assert_eq!(custom.0, StatusCode::OK, "{}", custom.1);
+    let host_queue = server
+        .request(
+            Method::GET,
+            &format!("/api/v2/sessions?hostDeviceId={host_id}&state=active"),
+            None,
+            Some(access),
+        )
+        .await;
+    assert_eq!(host_queue.1["items"][0]["qualityProfile"], "custom");
+    assert_eq!(host_queue.1["items"][0]["requestedCodec"], "auto");
+    assert_eq!(
+        host_queue.1["items"][0]["requestedStream"],
+        json!({"resolution":"720p","fps":30,"bitrateMbps":9})
+    );
     assert_eq!(
         server
             .request(

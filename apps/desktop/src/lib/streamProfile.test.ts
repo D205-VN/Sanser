@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_PREFERENCES } from '../stores/preferences';
-import { requestedStreamOf, resolveRequestStream, resolveStreamProfile, resolveStreamSize } from './streamProfile';
+import { requestedStreamOf, resolveRequestStream, resolveStreamProfile, resolveStreamSize, sessionStreamChange } from './streamProfile';
 import { normalizeRequestedStream } from './api';
 
 describe('stream profiles', () => {
@@ -42,5 +42,27 @@ describe('stream profiles', () => {
     expect(normalizeRequestedStream({ resolution: '8k', fps: 60, bitrateMbps: 20 })).toBeUndefined();
     expect(normalizeRequestedStream({ resolution: '1080p', fps: 60, bitrateMbps: 500 })).toBeUndefined();
     expect(normalizeRequestedStream(null)).toBeUndefined();
+  });
+});
+
+describe('sessionStreamChange', () => {
+  const base = DEFAULT_PREFERENCES.stream;
+  it('is null when the running session already uses the settings', () => {
+    expect(sessionStreamChange({ ...base, profile: 'quality', codec: 'auto' }, { qualityProfile: 'quality', requestedCodec: 'auto' })).toBeNull();
+    const custom = { ...base, profile: 'custom' as const, codec: 'h264' as const, resolution: '720p' as const, fps: 30 as const, bitrateMbps: 9 };
+    expect(sessionStreamChange(custom, { qualityProfile: 'custom', requestedCodec: 'h264', requestedStream: { resolution: '720p', fps: 30, bitrateMbps: 9 } })).toBeNull();
+  });
+
+  it('asks for a preset picked while connected', () => {
+    expect(sessionStreamChange({ ...base, profile: 'quality', codec: 'auto' }, { qualityProfile: 'custom', requestedCodec: 'auto', requestedStream: { resolution: '720p', fps: 30, bitrateMbps: 9 } }))
+      .toEqual({ qualityProfile: 'quality', requestedCodec: 'auto' });
+  });
+
+  it('carries new Custom values and codec changes', () => {
+    const custom = { ...base, profile: 'custom' as const, codec: 'h264' as const, resolution: '1080p' as const, fps: 60 as const, bitrateMbps: 15 };
+    expect(sessionStreamChange(custom, { qualityProfile: 'custom', requestedCodec: 'h264', requestedStream: { resolution: '1080p', fps: 60, bitrateMbps: 9 } }))
+      .toEqual({ qualityProfile: 'custom', requestedCodec: 'h264', requestedStream: { resolution: '1080p', fps: 60, bitrateMbps: 15 } });
+    expect(sessionStreamChange({ ...base, profile: 'balanced', codec: 'hevc' }, { qualityProfile: 'balanced', requestedCodec: 'h264' }))
+      .toEqual({ qualityProfile: 'balanced', requestedCodec: 'hevc' });
   });
 });
