@@ -1,4 +1,4 @@
-import type { Preferences, QualityProfile } from './types';
+import type { Preferences, QualityProfile, RequestedStream } from './types';
 
 /** Shared encoder/client defaults for the profile carried by a session request. */
 export function resolveStreamProfile(stream: Preferences['stream'], profile: QualityProfile = stream.profile): Preferences['stream'] {
@@ -9,6 +9,24 @@ export function resolveStreamProfile(stream: Preferences['stream'], profile: Qua
     case 'auto': return { ...stream, profile, resolution: 'auto', fps: 60, bitrateMbps: 25 };
     case 'custom': return { ...stream, profile };
   }
+}
+
+/**
+ * What the host encodes for one request. A viewer on Custom sends its own
+ * values, so the host uses them instead of its own Custom settings.
+ */
+export function resolveRequestStream(
+  stream: Preferences['stream'],
+  profile: QualityProfile = stream.profile,
+  requested?: RequestedStream
+): Preferences['stream'] {
+  const resolved = resolveStreamProfile(stream, profile);
+  return profile === 'custom' && requested ? { ...resolved, ...requested } : resolved;
+}
+
+/** What a viewer sends with its request: values only for Custom. */
+export function requestedStreamOf(stream: Preferences['stream']): RequestedStream | undefined {
+  return stream.profile === 'custom' ? { resolution: stream.resolution, fps: stream.fps, bitrateMbps: stream.bitrateMbps } : undefined;
 }
 
 /** Legacy Windows capture fits these bounds without upscaling the source. */

@@ -7,9 +7,65 @@ used, host latency, Network check UDP result and server round trip). The
 server answers resolution, FPS, bitrate, codec and network mode plus 1–3
 reasons. **Use these settings** saves them as the Custom profile.
 
-A goal (balanced, smooth and stable, sharp and stable, fastest response)
-leans the answer one way: more FPS, more resolution, or smaller frames with
-H.264.
+## Fixed in 2.3.41
+
+Before 2.3.41, Suggest settings read the chosen host's *outgoing* sessions
+(the host connecting elsewhere), so the route was almost always "unknown".
+It now reads the sessions into the host.
+
+## Who uses the settings
+
+The host computer encodes the picture, so the values must reach it. When
+this computer connects on the Custom profile, the request carries
+`requestedStream` (resolution, FPS, bitrate). The server checks the values
+(resolution `auto`/`720p`/`1080p`/`1440p`/`2160p`, 30–120 FPS, 1–200 Mb/s)
+and passes them to the host, which encodes with them instead of its own
+Custom values. Presets (Auto, Competitive, Balanced, Quality) send nothing.
+A viewer older than 2.3.41 sends nothing either, and the host then keeps
+its own Custom values, as before.
+
+A goal (balanced, smooth and stable, sharp and stable, fastest response,
+maximum) leans the answer one way: more FPS, more resolution, smaller frames
+with H.264, or everything the route proved it carries.
+
+**Maximum** sends native resolution and the highest frame rate both screens
+show (120, 90 or 60). On a Direct route the bitrate starts from 50 Mb/s;
+on the relay it stays at 15 Mb/s. When the last session proved a lower
+limit, that limit wins. The host's rate control still lowers the rate when
+the link slows.
+
+## Learning from real sessions
+
+The server speed test and its round trip go through the Sanser server, so
+they describe the relay, not a Direct route. Every session therefore
+reports what it actually achieved:
+
+- When an engine run of at least 20 seconds ends, the desktop app posts
+  `POST /api/v2/sessions/{id}/quality`, accepted until an hour after the
+  session ends. The numbers come from the native connection report
+  (`session_quality.rs`); all are medians.
+  - The viewer sends its control round trip over the real route
+    (`SNV2_CONTROL_TIMING`) and frames completed per second.
+  - The host sends what reached the viewer, where its rate control settled
+    (`SNV2_TRANSPORT_HEALTH`) and its ceiling.
+  The server keeps only each side's own fields. Guest and friend sessions
+  report nothing.
+- The account history returns them as `quality`. Suggest settings reads the
+  chosen host's incoming sessions and sends the newest one on the same route
+  as `network.lastSession`.
+
+The rules then use it:
+
+| What the last session showed | Suggested bitrate |
+| --- | --- |
+| Rate control held at least 90% of the ceiling | 1.5 × the ceiling, at least the ceiling + 5 |
+| Rate control settled lower | 1.1 × where it settled; no goal goes past this |
+| Only delivery known | at least 1.25 × delivery |
+
+These outrank the speed test. On a Direct route the round trip comes only
+from the last session. It no longer comes from the server, which hid
+120 FPS (it needs 30 ms or less) behind the 60–100 ms round trip to
+Singapore.
 
 ## Live measurement
 
@@ -27,7 +83,15 @@ only, 10 per account per 10 minutes):
 The relay runs on the server, so viewer→server plus server→host is the relay
 path; a direct path is usually at least as good. The rules then budget 60% of
 the slower of the two speeds (goals never go past 80%), and pick resolution
-and FPS from that budget. Without an answer from the host (offline, older
+and FPS from that budget.
+
+When the last session between the two computers went **Direct** and UDP is
+not blocked, that test measures the wrong path: Direct traffic never touches
+the server. The budget then starts from at least 25 Mb/s (15 Mb/s when the
+round trip is above 80 ms), and the 80% cap does not pull it below that. A
+faster test result still wins. The host's engine lowers the rate by itself
+when the link slows, so this is a starting point, not a fixed rate. A model
+answer is never lower than the rules on a Direct link. Without an answer from the host (offline, older
 Sanser or older server) the app says so and the latency rules answer.
 
 ## LM Studio behind the server

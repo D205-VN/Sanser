@@ -4,7 +4,7 @@ import { deviceIdentity } from '../lib/deviceIdentity';
 import { ApiError } from '../lib/api';
 import { engineStatus, getLocalRouteAddress, launchEngine, startRelay, stopEngine, stopRelay } from '../lib/platform';
 import { coordinateP2pConnection, directCheckFailure } from '../lib/p2pSignaling';
-import { resolveStreamProfile, resolveStreamSize } from '../lib/streamProfile';
+import { resolveRequestStream, resolveStreamSize } from '../lib/streamProfile';
 import { trustedPendingSession } from '../lib/trustedDevice';
 import { syncWakeOnLan } from '../lib/wakeOnLan';
 import { PROTOCOL_VERSION, SANSER_VERSION, type ConnectionSession, type RuntimeStatus } from '../lib/types';
@@ -149,7 +149,7 @@ export function createHostStore(): HostStore {
       const credentials = await client.sessionCredentials(request.id, hostDeviceId);
       if (cancelled()) return;
       const settings = get(preferences);
-      const stream = resolveStreamProfile(settings.stream, request.qualityProfile);
+      const stream = resolveRequestStream(settings.stream, request.qualityProfile, request.requestedStream);
       const size = resolveStreamSize(stream.resolution, credentials.wireProtocol);
       if (!request.requesterDeviceId) throw new Error('Missing requester device ID for P2P connection');
       let route: Awaited<ReturnType<typeof coordinateP2pConnection>> | null = null;

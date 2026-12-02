@@ -114,6 +114,8 @@ export const VI_EXAM: Record<string, string> = {
   "Highest resolution, steady picture.": "Độ phân giải cao nhất, hình ổn định.",
   "Fastest response": "Phản hồi nhanh nhất",
   "Lowest delay for games and drawing.": "Độ trễ thấp nhất cho game và vẽ.",
+  "Maximum": "Tối đa",
+  "Everything the network and both computers can carry. Best on a Direct connection.": "Dùng hết mức mạng và cả hai máy chịu được. Hợp nhất khi kết nối Direct.",
   "Measuring…": "Đang đo…",
   "Emergency unlock": "Mở khoá khẩn cấp",
   "Only if this computer is stuck: ask your supervisor for the emergency code. Using it leaves the exam and the supervisor sees it.": "Chỉ dùng khi máy bị kẹt: xin giám sát mã khẩn cấp. Dùng mã sẽ rời bài kiểm tra và giám sát sẽ thấy.",

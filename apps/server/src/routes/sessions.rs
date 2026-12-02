@@ -37,6 +37,9 @@ pub struct CreateSessionRequest {
     quality_profile: String,
     #[serde(default = "default_codec")]
     requested_codec: String,
+    /// Sent with the Custom profile so the host uses the requester's values.
+    #[serde(default)]
+    requested_stream: Option<crate::models::RequestedStream>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -94,6 +97,85 @@ pub async fn native_started(
     super::sharing::refresh_streaming(&mut tx, &auth.user_id, &sharing, now).await?;
     tx.commit().await.map_err(AppError::from_db)?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// What one side measured during a session. The viewer sends the round trip
+/// and frame rate; the host sends delivery, its settled rate and its ceiling.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SessionQualityRequest {
+    device_id: String,
+    #[serde(default)]
+    rtt_ms: Option<f32>,
+    #[serde(default)]
+    fps: Option<f32>,
+    #[serde(default)]
+    delivered_mbps: Option<f32>,
+    #[serde(default)]
+    budget_mbps: Option<f32>,
+    #[serde(default)]
+    ceiling_mbps: Option<f32>,
+    #[serde(default)]
+    seconds: u32,
+}
+
+/// Reports may arrive a little after the session ended, never much later.
+const QUALITY_REPORT_WINDOW_SECONDS: i64 = 3_600;
+
+fn quality_value(value: Option<f32>, max: f32, name: &str) -> Result<Option<f32>, AppError> {
+    match value {
+        Some(value) if !value.is_finite() || !(0.0..=max).contains(&value) => Err(
+            AppError::Validation(format!("{name} must be between 0 and {max}")),
+        ),
+        other => Ok(other),
+    }
+}
+
+pub async fn quality(
+    State(state): State<AppState>,
+    auth: AuthContext,
+    Path(value): Path<String>,
+    ApiJson(request): ApiJson<SessionQualityRequest>,
+) -> Result<StatusCode, AppError> {
+    let session = validate_uuid(&value, "sessionId")?;
+    let device = validate_uuid(&request.device_id, "deviceId")?;
+    let rtt = quality_value(request.rtt_ms, 5_000.0, "rttMs")?;
+    let fps = quality_value(request.fps, 240.0, "fps")?;
+    let delivered = quality_value(request.delivered_mbps, 1_000.0, "deliveredMbps")?;
+    let budget = quality_value(request.budget_mbps, 1_000.0, "budgetMbps")?;
+    let ceiling = quality_value(request.ceiling_mbps, 1_000.0, "ceilingMbps")?;
+    let seconds = i32::try_from(request.seconds.min(86_400)).unwrap_or(86_400);
+    // Each side writes only its own measurements.
+    let changed = sqlx::query(
+        "UPDATE connection_sessions SET \
+           quality_rtt_ms = CASE WHEN requester_device_id = $3 THEN COALESCE($4, quality_rtt_ms) ELSE quality_rtt_ms END, \
+           quality_fps = CASE WHEN requester_device_id = $3 THEN COALESCE($5, quality_fps) ELSE quality_fps END, \
+           quality_delivered_mbps = CASE WHEN host_device_id = $3 THEN COALESCE($6, quality_delivered_mbps) ELSE quality_delivered_mbps END, \
+           quality_budget_mbps = CASE WHEN host_device_id = $3 THEN COALESCE($7, quality_budget_mbps) ELSE quality_budget_mbps END, \
+           quality_ceiling_mbps = CASE WHEN host_device_id = $3 THEN COALESCE($8, quality_ceiling_mbps) ELSE quality_ceiling_mbps END, \
+           quality_seconds = GREATEST(COALESCE(quality_seconds, 0), $9) \
+         WHERE id = $1 AND user_id = $2 AND $3 IN (requester_device_id, host_device_id) \
+           AND accepted_at IS NOT NULL AND (ended_at IS NULL OR ended_at >= $10)",
+    )
+    .bind(&session)
+    .bind(&auth.user_id)
+    .bind(&device)
+    .bind(rtt)
+    .bind(fps)
+    .bind(delivered)
+    .bind(budget)
+    .bind(ceiling)
+    .bind(seconds)
+    .bind(now_unix() - QUALITY_REPORT_WINDOW_SECONDS)
+    .execute(&state.pool)
+    .await
+    .map_err(AppError::from_db)?
+    .rows_affected();
+    if changed == 1 {
+        Ok(StatusCode::NO_CONTENT)
+    } else {
+        Err(AppError::NotFound)
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -196,6 +278,11 @@ pub async fn create(
 
     let quality_profile = normalize_quality(&request.quality_profile)?;
     let requested_codec = normalize_codec(&request.requested_codec)?;
+    // Only the Custom profile carries values; presets stay presets.
+    let requested_stream = match request.requested_stream.as_ref() {
+        Some(stream) if quality_profile == "custom" => Some(validate_requested_stream(stream)?),
+        _ => None,
+    };
     if requested_codec != "auto"
         && (!host.codecs.iter().any(|codec| codec == &requested_codec)
             || !requester
@@ -279,6 +366,20 @@ pub async fn create(
         .execute(&mut *transaction)
         .await
         .map_err(AppError::from_db)?;
+    if let Some(stream) = &requested_stream {
+        sqlx::query(
+            "UPDATE connection_sessions SET requested_resolution=$1, requested_fps=$2, \
+             requested_bitrate_mbps=$3 WHERE id=$4 AND user_id=$5",
+        )
+        .bind(&stream.resolution)
+        .bind(stream.fps)
+        .bind(stream.bitrate_mbps)
+        .bind(&id)
+        .bind(&auth.user_id)
+        .execute(&mut *transaction)
+        .await
+        .map_err(AppError::from_db)?;
+    }
     transaction.commit().await.map_err(AppError::from_db)?;
     let session = fetch_owned(&state, &auth.user_id, &id).await?;
     events::publish(
@@ -750,6 +851,23 @@ fn row_to_session(row: sqlx::postgres::PgRow) -> Result<ConnectionSession, AppEr
         network_mode: parse_network_mode(&network_mode)?,
         quality_profile: row.try_get("quality_profile").map_err(AppError::from_db)?,
         requested_codec: row.try_get("requested_codec").map_err(AppError::from_db)?,
+        requested_stream: match (
+            row.try_get::<Option<String>, _>("requested_resolution")
+                .map_err(AppError::from_db)?,
+            row.try_get::<Option<i32>, _>("requested_fps")
+                .map_err(AppError::from_db)?,
+            row.try_get::<Option<i32>, _>("requested_bitrate_mbps")
+                .map_err(AppError::from_db)?,
+        ) {
+            (Some(resolution), Some(fps), Some(bitrate_mbps)) => {
+                Some(crate::models::RequestedStream {
+                    resolution,
+                    fps,
+                    bitrate_mbps,
+                })
+            }
+            _ => None,
+        },
         selected_transport: row
             .try_get("selected_transport")
             .map_err(AppError::from_db)?,
@@ -905,6 +1023,35 @@ fn normalize_quality(value: &str) -> Result<String, AppError> {
             "qualityProfile must be auto, competitive, balanced, quality, or custom".into(),
         ))
     }
+}
+
+fn validate_requested_stream(
+    stream: &crate::models::RequestedStream,
+) -> Result<crate::models::RequestedStream, AppError> {
+    let resolution = stream.resolution.trim().to_ascii_lowercase();
+    if !matches!(
+        resolution.as_str(),
+        "auto" | "720p" | "1080p" | "1440p" | "2160p"
+    ) {
+        return Err(AppError::Validation(
+            "requestedStream.resolution must be auto, 720p, 1080p, 1440p, or 2160p".into(),
+        ));
+    }
+    if !(30..=120).contains(&stream.fps) {
+        return Err(AppError::Validation(
+            "requestedStream.fps must be between 30 and 120".into(),
+        ));
+    }
+    if !(1..=200).contains(&stream.bitrate_mbps) {
+        return Err(AppError::Validation(
+            "requestedStream.bitrateMbps must be between 1 and 200".into(),
+        ));
+    }
+    Ok(crate::models::RequestedStream {
+        resolution,
+        fps: stream.fps,
+        bitrate_mbps: stream.bitrate_mbps,
+    })
 }
 
 fn normalize_codec(value: &str) -> Result<String, AppError> {

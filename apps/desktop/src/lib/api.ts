@@ -2,6 +2,7 @@ import type {
   Account,
   AuthResult,
   ConnectionSession,
+  RequestedStream,
   CreatedGuestGrant,
   FriendComputer,
   FriendsOverview,
@@ -26,6 +27,7 @@ import type {
 import type { LoginDevice } from './platform';
 import type { ExamApp, ExamHeartbeat, ExamPolicy, ExamRoom, ExamRoomDetail, ExamScreen, ExamScreenPace } from './exam';
 import type { HostMeasurement, StreamAdvice, StreamAdviceRequest } from './streamAdvisor';
+import type { SessionQuality } from './sessionQuality';
 
 export class ApiError extends Error {
   constructor(
@@ -93,7 +95,8 @@ interface RawDevice extends Omit<Partial<Device>, 'wakeOnLan'> {
   wakeOnLan?: { interfaces?: WakeInterface[] } | WakeInterface[];
 }
 
-interface RawHistoryEntry extends Omit<Partial<HistoryEntry>, 'startedAt' | 'connectedAt' | 'endedAt' | 'route'> {
+interface RawHistoryEntry extends Omit<Partial<HistoryEntry>, 'startedAt' | 'connectedAt' | 'endedAt' | 'route' | 'quality'> {
+  quality?: Record<string, unknown> | null;
   startedAt?: number | string;
   connectedAt?: number | string | null;
   endedAt?: number | string | null;
@@ -106,6 +109,17 @@ function wakeInterfaces(raw: RawDevice['wakeOnLan']): WakeInterface[] | undefine
     typeof item?.macAddress === 'string' && typeof item.ipv4Address === 'string' &&
     typeof item.prefixLength === 'number' && typeof item.broadcastAddress === 'string');
   return valid.length > 0 ? valid : undefined;
+}
+
+/** Keeps only finite, non-negative numbers; no seconds means no report. */
+export function normalizeSessionQuality(raw: RawHistoryEntry['quality']): SessionQuality | undefined {
+  if (!raw || typeof raw.seconds !== 'number' || !Number.isFinite(raw.seconds) || raw.seconds <= 0) return undefined;
+  const quality: SessionQuality = { seconds: Math.round(raw.seconds) };
+  for (const key of ['rttMs', 'fps', 'deliveredMbps', 'budgetMbps', 'ceilingMbps'] as const) {
+    const value = raw[key];
+    if (typeof value === 'number' && Number.isFinite(value) && value >= 0) quality[key] = value;
+  }
+  return quality;
 }
 
 export function normalizeHistoryEntry(raw: RawHistoryEntry): HistoryEntry {
@@ -128,17 +142,33 @@ export function normalizeHistoryEntry(raw: RawHistoryEntry): HistoryEntry {
     connectedAt: dateString(raw.connectedAt),
     endedAt: dateString(raw.endedAt),
     durationSeconds: typeof raw.durationSeconds === 'number' ? raw.durationSeconds : null,
-    endReason: raw.endReason ?? null
+    endReason: raw.endReason ?? null,
+    ...(normalizeSessionQuality(raw.quality) ? { quality: normalizeSessionQuality(raw.quality) } : {})
   };
 }
 
-interface RawSession extends Omit<Partial<ConnectionSession>, 'createdAt' | 'updatedAt' | 'guest'> {
+interface RawSession extends Omit<Partial<ConnectionSession>, 'createdAt' | 'updatedAt' | 'guest' | 'requestedStream'> {
+  requestedStream?: { resolution?: unknown; fps?: unknown; bitrateMbps?: unknown } | null;
   state?: ConnectionSession['status'];
   selectedTransport?: string | null;
   createdAt?: string | number;
   updatedAt?: string | number;
   mediaCredential?: string;
   guest?: { name?: unknown; friend?: unknown } | null;
+}
+
+const STREAM_RESOLUTIONS = ['auto', '720p', '1080p', '1440p', '2160p'] as const;
+
+/** Server values are checked again: an unknown size or rate is ignored. */
+export function normalizeRequestedStream(raw: RawSession['requestedStream']): RequestedStream | undefined {
+  if (!raw) return undefined;
+  const resolution = STREAM_RESOLUTIONS.find((value) => value === raw.resolution);
+  const { fps, bitrateMbps } = raw;
+  if (!resolution || typeof fps !== 'number' || typeof bitrateMbps !== 'number') return undefined;
+  if (!Number.isFinite(fps) || fps < 30 || fps > 120 || !Number.isFinite(bitrateMbps) || bitrateMbps < 1 || bitrateMbps > 200) return undefined;
+  // The encoder runs at 30, 60, 90 or 120 FPS: take the nearest one below.
+  const rate: RequestedStream['fps'] = fps >= 120 ? 120 : fps >= 90 ? 90 : fps >= 60 ? 60 : 30;
+  return { resolution, fps: rate, bitrateMbps: Math.round(bitrateMbps) };
 }
 
 function dateString(value: string | number | null | undefined): string | null {
@@ -197,7 +227,8 @@ function normalizeConnectionSession(raw: RawSession): ConnectionSession {
     address: raw.address,
     port: raw.port,
     sessionToken: raw.sessionToken ?? raw.mediaCredential,
-    ...(raw.guest && typeof raw.guest.name === 'string' ? { guest: { name: raw.guest.name, ...(raw.guest.friend === true ? { friend: true } : {}) } } : {})
+    ...(raw.guest && typeof raw.guest.name === 'string' ? { guest: { name: raw.guest.name, ...(raw.guest.friend === true ? { friend: true } : {}) } } : {}),
+    ...(normalizeRequestedStream(raw.requestedStream) ? { requestedStream: normalizeRequestedStream(raw.requestedStream) } : {})
   };
 }
 
@@ -387,14 +418,22 @@ export class ApiClient {
     networkMode: NetworkMode,
     qualityProfile: QualityProfile,
     requestedCodec: 'auto' | 'h264' | 'hevc',
-    accessMode: 'control' | 'view-only' = 'control'
+    accessMode: 'control' | 'view-only' = 'control',
+    requestedStream?: RequestedStream
   ): Promise<ConnectionSession> {
     const response = await this.request<RawSession>('/api/v2/sessions', {
       method: 'POST',
       body: { hostDeviceId, requesterDeviceId, networkMode, qualityProfile, requestedCodec,
-        ...(accessMode === 'view-only' ? { accessMode } : {}) }
+        ...(accessMode === 'view-only' ? { accessMode } : {}),
+        // Only Custom carries values; the server ignores them otherwise.
+        ...(qualityProfile === 'custom' && requestedStream ? { requestedStream } : {}) }
     });
     return normalizeConnectionSession(response);
+  }
+
+  /** What this side measured during a session; feeds stream suggestions. */
+  async reportSessionQuality(id: string, body: SessionQuality & { deviceId: string }): Promise<void> {
+    await this.request(`/api/v2/sessions/${encodeURIComponent(id)}/quality`, { method: 'POST', body });
   }
 
   async sharingGroups(): Promise<PageEnvelope<SharingGroup>> {

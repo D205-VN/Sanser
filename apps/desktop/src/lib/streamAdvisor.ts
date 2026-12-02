@@ -1,4 +1,5 @@
 import type { MachineInfo } from './platform';
+import type { SessionQuality } from './sessionQuality';
 import type { Device, NetworkMode, Preferences, RuntimeStatus, VideoCodec } from './types';
 
 /** What the advisor knows about one computer. Unknown values are left out. */
@@ -27,13 +28,15 @@ export interface StreamAdviceRequest {
     downloadMbps?: number;
     /** Measured just now: the host's upload speed to the server. */
     uploadMbps?: number;
+    /** What the engines measured in the last session on `path`. */
+    lastSession?: SessionQuality;
   };
   locale: 'vi' | 'en';
   goal: AdviceGoal;
 }
 
 /** What the person cares about most; the server leans the settings that way. */
-export type AdviceGoal = 'balanced' | 'smooth' | 'sharp' | 'responsive';
+export type AdviceGoal = 'balanced' | 'smooth' | 'sharp' | 'responsive' | 'max';
 
 export interface StreamAdvice {
   source: 'model' | 'rules';
@@ -115,4 +118,12 @@ export function hostProfile(device: Device, measured?: HostMeasurement): Machine
 export function adviceToPreferences(preferences: Preferences, advice: StreamAdvice): Preferences {
   const { resolution, fps, bitrateMbps, codec, networkMode } = advice.settings;
   return { ...preferences, networkMode, stream: { ...preferences.stream, profile: 'custom', resolution, fps, bitrateMbps, codec } };
+}
+
+/**
+ * The last session on the route the next one will take, when the engines
+ * reported it. Newest first, as the history API returns it.
+ */
+export function lastSessionQuality(items: { route: 'direct' | 'relay' | null; quality?: SessionQuality }[], path: string): SessionQuality | undefined {
+  return items.find((entry) => entry.route === path && entry.quality)?.quality;
 }

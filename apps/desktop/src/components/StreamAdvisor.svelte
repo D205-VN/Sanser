@@ -3,7 +3,7 @@
   import { locale, t } from '../lib/i18n';
   import { measureLive, type LiveMeasurement } from '../lib/advisorProbe';
   import { recentNetworkCheck } from '../lib/networkCheck';
-  import { adviceToPreferences, hostProfile, measureRefreshRate, viewerProfile, type AdviceGoal, type StreamAdvice } from '../lib/streamAdvisor';
+  import { adviceToPreferences, hostProfile, lastSessionQuality, measureRefreshRate, viewerProfile, type AdviceGoal, type StreamAdvice } from '../lib/streamAdvisor';
   import type { Device, RuntimeStatus } from '../lib/types';
   import { isTauriRuntime, machineInfo } from '../lib/platform';
   import { preferences } from '../stores/preferences';
@@ -26,7 +26,8 @@
     ['balanced', 'Balanced', 'Smooth and sharp in equal measure.'],
     ['smooth', 'Smooth and stable', 'High frame rate, fewer stutters.'],
     ['sharp', 'Sharp and stable', 'Highest resolution, steady picture.'],
-    ['responsive', 'Fastest response', 'Lowest delay for games and drawing.']
+    ['responsive', 'Fastest response', 'Lowest delay for games and drawing.'],
+    ['max', 'Maximum', 'Everything the network and both computers can carry. Best on a Direct connection.']
   ];
 
   function chooseGoal(next: AdviceGoal): void {
@@ -55,7 +56,8 @@
         measureRefreshRate(),
         machineInfo().catch(() => ({})),
         isTauriRuntime() ? recentNetworkCheck(client).catch(() => null) : Promise.resolve(null),
-        client.connectionHistory({ deviceIds: [host.id], limit: 5, direction: 'outgoing' }).catch(() => null)
+        // Sessions into the chosen host: its own route history.
+        client.connectionHistory({ deviceIds: [host.id], limit: 10, direction: 'incoming' }).catch(() => null)
       ]);
       // A few seconds of real traffic; an older server or an offline host
       // leaves the estimate from latency instead.
@@ -74,7 +76,9 @@
           udpWorks: check ? check.udp : undefined,
           serverMs,
           downloadMbps: live?.downloadMbps ?? undefined,
-          uploadMbps: live?.host?.uploadMbps ?? undefined
+          uploadMbps: live?.host?.uploadMbps ?? undefined,
+          // The real route's own numbers from the last session, when kept.
+          lastSession: history ? lastSessionQuality(history.items, path) : undefined
         },
         locale: $locale,
         goal

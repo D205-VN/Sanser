@@ -151,6 +151,13 @@ it('uses the requested Ultra Low Latency profile rather than the host local pres
   }));
 });
 
+it('encodes with the Custom values the viewer sent', async () => {
+  mocks.sessions.mockResolvedValue({ items: [{ ...target, qualityProfile: 'custom', requestedStream: { resolution: '1080p', fps: 120, bitrateMbps: 35 } }] });
+  await host.online(runtime);
+  await settle();
+  expect(mocks.launch).toHaveBeenCalledWith(expect.objectContaining({ fps: 120, width: 1920, height: 1080, bitrateKbps: 35000 }));
+});
+
 it('replaces a running sender when the same client retries with fresh credentials', async () => {
   mocks.sessions.mockResolvedValue({ items: [target] });
   await host.online(runtime);

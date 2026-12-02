@@ -28,6 +28,10 @@ const CODECS: [&str; 3] = ["auto", "h264", "hevc"];
 const NETWORK_MODES: [&str; 3] = ["auto", "direct", "relay"];
 /// What the shared relay can carry for one session without hurting others.
 const RELAY_MAX_MBPS: u32 = 15;
+/// A Direct link does not go through the server, so the server speed test
+/// underestimates it. The engine lowers the rate itself when the link slows,
+/// so a Direct link starts from at least this much.
+const DIRECT_FLOOR_MBPS: u32 = 25;
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -72,6 +76,78 @@ pub struct NetworkProfile {
     /// Measured just now: the host's upload speed to the server.
     #[serde(default)]
     upload_mbps: Option<f64>,
+    /// What the last session on `path` between these two computers
+    /// achieved, measured by the engines over the real route.
+    #[serde(default)]
+    last_session: Option<PastSession>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PastSession {
+    /// The viewer's median control round trip over the real route.
+    #[serde(default)]
+    rtt_ms: Option<f64>,
+    #[serde(default)]
+    fps: Option<f64>,
+    /// The host's median rate that reached the viewer.
+    #[serde(default)]
+    delivered_mbps: Option<f64>,
+    /// Where the host's rate control settled (median).
+    #[serde(default)]
+    budget_mbps: Option<f64>,
+    /// The bitrate the host was allowed to use.
+    #[serde(default)]
+    ceiling_mbps: Option<f64>,
+    #[serde(default)]
+    seconds: u32,
+}
+
+/// Shorter sessions say too little about the route.
+const LEARN_MIN_SECONDS: u32 = 20;
+
+/// What the last session proved about the route.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Learned {
+    /// Rate control held the ceiling: the route can carry more.
+    Headroom { ceiling: f64 },
+    /// Rate control settled below the ceiling: about this much fits.
+    Limited { settled: f64 },
+    /// Only delivery is known.
+    Delivered { mbps: f64 },
+}
+
+fn sane(value: Option<f64>) -> Option<f64> {
+    value.filter(|v| v.is_finite() && *v > 0.0)
+}
+
+fn learned(request: &AdviceRequest) -> Option<Learned> {
+    let past = request.network.last_session.as_ref()?;
+    if past.seconds < LEARN_MIN_SECONDS {
+        return None;
+    }
+    match (sane(past.budget_mbps), sane(past.ceiling_mbps)) {
+        (Some(budget), Some(ceiling)) if budget >= ceiling * 0.9 => {
+            Some(Learned::Headroom { ceiling })
+        }
+        (Some(budget), Some(_)) => Some(Learned::Limited { settled: budget }),
+        _ => sane(past.delivered_mbps).map(|mbps| Learned::Delivered { mbps }),
+    }
+}
+
+/// The real round trip of the last Direct session; the server's own round
+/// trip says nothing about a Direct route.
+fn direct_rtt(request: &AdviceRequest) -> Option<u32> {
+    let past = request.network.last_session.as_ref()?;
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    sane(past.rtt_ms)
+        .filter(|_| past.seconds >= LEARN_MIN_SECONDS)
+        .map(|ms| ms.round().min(5_000.0) as u32)
+}
+
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+fn mbps(value: f64) -> u32 {
+    value.round().clamp(2.0, 80.0) as u32
 }
 
 impl NetworkProfile {
@@ -96,7 +172,7 @@ pub struct AdviceRequest {
     #[serde(default)]
     locale: Option<String>,
     /// What the person cares about most: `balanced` (default), `smooth`,
-    /// `sharp` or `responsive`.
+    /// `sharp`, `responsive` or `max` (everything the route proved it carries).
     #[serde(default)]
     goal: Option<String>,
 }
@@ -107,6 +183,7 @@ enum Goal {
     Smooth,
     Sharp,
     Responsive,
+    Max,
 }
 
 impl Goal {
@@ -115,6 +192,7 @@ impl Goal {
             Some("smooth") => Self::Smooth,
             Some("sharp") => Self::Sharp,
             Some("responsive") => Self::Responsive,
+            Some("max") => Self::Max,
             _ => Self::Balanced,
         }
     }
@@ -128,6 +206,9 @@ impl Goal {
             Self::Sharp => "a sharp and stable picture first (high resolution), fps second",
             Self::Responsive => {
                 "the fastest response to input first (small frames, high fps, low bitrate)"
+            }
+            Self::Max => {
+                "the most the route and both computers can carry: full resolution, the highest fps both screens show, the highest bitrate the route proved"
             }
         }
     }
@@ -183,7 +264,19 @@ pub async fn advise(
                 return Ok(Json(Advice {
                     source: "model",
                     model: Some(config.model.clone()),
-                    settings: near_rules(clamp(settings, &request), &rules),
+                    settings: {
+                        let mut settings = near_rules(clamp(settings, &request), &rules);
+                        // The model only sees the server speed test, which
+                        // undercounts a Direct link.
+                        if known_direct(&request) {
+                            settings.bitrate_mbps = settings.bitrate_mbps.max(rules.bitrate_mbps);
+                        }
+                        // A route that proved its limit is not pushed past it.
+                        if matches!(learned(&request), Some(Learned::Limited { .. })) {
+                            settings.bitrate_mbps = settings.bitrate_mbps.min(rules.bitrate_mbps);
+                        }
+                        settings
+                    },
                     reasons: if reasons.is_empty() {
                         rule_reasons
                     } else {
@@ -210,6 +303,11 @@ fn both_support_hevc(request: &AdviceRequest) -> bool {
             .any(|codec| codec.eq_ignore_ascii_case("hevc") || codec.eq_ignore_ascii_case("h265"))
     };
     has(&request.viewer) && has(&request.host)
+}
+
+/// The last session went Direct and nothing says UDP is blocked now.
+fn known_direct(request: &AdviceRequest) -> bool {
+    request.network.path.as_deref() == Some("direct") && request.network.udp_works != Some(false)
 }
 
 fn on_relay(request: &AdviceRequest) -> bool {
@@ -304,20 +402,48 @@ pub fn rule_settings(request: &AdviceRequest, vietnamese: bool) -> (Settings, Ve
         }
     };
     let mut reasons = Vec::new();
-    let rtt = request
-        .network
-        .rtt_ms
-        .or(request.network.server_ms.map(|ms| ms * 2));
     let relay = on_relay(request);
+    let direct = known_direct(request);
+    // A Direct route never touches the server, so only the last session's own
+    // round trip describes it.
+    let rtt = if direct {
+        direct_rtt(request)
+    } else {
+        request
+            .network
+            .rtt_ms
+            .or(request.network.server_ms.map(|ms| ms * 2))
+    };
+    let learned = learned(request);
+    // A slow Direct link still gets less than a fast one.
+    let direct_floor = if rtt.is_some_and(|ms| ms > 80) {
+        RELAY_MAX_MBPS
+    } else {
+        DIRECT_FLOOR_MBPS
+    };
     let measured = request.network.measured_mbps();
     let (mut resolution, mut fps, bitrate): (&'static str, u32, u32) = if let Some(mbps) = measured
     {
         // Leave about 40% unused so short dips do not stall the picture.
-        let budget = (mbps * 0.6).floor().clamp(2.0, 80.0) as u32;
-        reasons.push(if vietnamese {
-            format!("Đo được khoảng {mbps:.0} Mb/s giữa hai máy; dùng {budget} Mb/s để còn dư cho ổn định.")
+        let measured_budget = (mbps * 0.6).floor().clamp(2.0, 80.0) as u32;
+        let budget = if direct {
+            measured_budget.max(direct_floor)
         } else {
-            format!("Measured about {mbps:.0} Mb/s between the computers; {budget} Mb/s leaves headroom for stability.")
+            measured_budget
+        };
+        reasons.push(match (direct && budget > measured_budget, vietnamese) {
+            (true, true) => format!(
+                "Hai máy nối Direct, không đi qua server; tốc độ đo qua server (~{mbps:.0} Mb/s) thấp hơn thực tế, nên dùng {budget} Mb/s. Máy host tự giảm khi mạng chậm."
+            ),
+            (true, false) => format!(
+                "The computers connect Direct, not through the server; the server test (~{mbps:.0} Mb/s) underestimates that, so {budget} Mb/s is used. The host lowers it when the link slows."
+            ),
+            (false, true) => format!(
+                "Đo được khoảng {mbps:.0} Mb/s qua server; dùng {budget} Mb/s để còn dư cho ổn định."
+            ),
+            (false, false) => format!(
+                "Measured about {mbps:.0} Mb/s through the server; {budget} Mb/s leaves headroom for stability."
+            ),
         });
         let (resolution, fps) = match budget {
             0..5 => ("720p", 30),
@@ -370,6 +496,55 @@ pub fn rule_settings(request: &AdviceRequest, vietnamese: bool) -> (Settings, Ve
             None => ("auto", 60, 20),
         }
     };
+    let mut bitrate = bitrate;
+    if direct && measured.is_none() {
+        bitrate = bitrate.max(direct_floor);
+    }
+    // The last real session beats any estimate.
+    match learned {
+        Some(Learned::Headroom { ceiling }) => {
+            let next = mbps((ceiling * 1.5).max(ceiling + 5.0));
+            bitrate = bitrate.max(next);
+            reasons.insert(
+                0,
+                if vietnamese {
+                    format!("Lần trước máy host giữ đủ {ceiling:.0} Mb/s suốt phiên, mạng còn dư nên tăng lên {bitrate} Mb/s.")
+                } else {
+                    format!("Last time the host held the full {ceiling:.0} Mb/s all session, so there is room for {bitrate} Mb/s.")
+                },
+            );
+        }
+        Some(Learned::Limited { settled }) => {
+            bitrate = mbps(settled * 1.1);
+            reasons.insert(
+                0,
+                if vietnamese {
+                    format!("Lần trước mạng chỉ giữ được khoảng {settled:.0} Mb/s, nên đặt {bitrate} Mb/s để không bị nghẽn.")
+                } else {
+                    format!("Last time the route settled at about {settled:.0} Mb/s, so {bitrate} Mb/s avoids congestion.")
+                },
+            );
+        }
+        Some(Learned::Delivered { mbps: delivered }) => {
+            bitrate = bitrate.max(mbps(delivered * 1.25));
+            reasons.insert(
+                0,
+                if vietnamese {
+                    format!("Lần trước đến được máy bạn khoảng {delivered:.0} Mb/s.")
+                } else {
+                    format!("Last time about {delivered:.0} Mb/s reached this computer.")
+                },
+            );
+        }
+        None => {}
+    }
+    if direct && let Some(ms) = rtt.filter(|_| learned.is_some()) {
+        reasons.push(if vietnamese {
+            format!("Đường Direct lần trước trễ khoảng {ms} ms.")
+        } else {
+            format!("The Direct route took about {ms} ms last time.")
+        });
+    }
     let cap = resolution_cap(request);
     if resolution != "auto" && resolution_rank(resolution) > resolution_rank(cap) {
         resolution = cap;
@@ -380,7 +555,8 @@ pub fn rule_settings(request: &AdviceRequest, vietnamese: bool) -> (Settings, Ve
         .unwrap_or(60)
         .min(request.host.refresh_hz.unwrap_or(60));
     let goal = Goal::of(request);
-    if goal == Goal::Balanced && !relay && refresh >= 120 && rtt.is_some_and(|ms| ms <= 30) {
+    let quick = rtt.map_or(direct, |ms| ms <= 30);
+    if goal == Goal::Balanced && !relay && refresh >= 120 && quick {
         fps = 120;
         reasons.push(say(
             "Cả hai màn hình đều 120 Hz nên dùng 120 FPS.",
@@ -388,7 +564,6 @@ pub fn rule_settings(request: &AdviceRequest, vietnamese: bool) -> (Settings, Ve
         ));
     }
     let fast_screens = !relay && refresh >= 120 && rtt.is_none_or(|ms| ms <= 80);
-    let mut bitrate = bitrate;
     match goal {
         Goal::Balanced => {}
         Goal::Smooth => {
@@ -418,6 +593,34 @@ pub fn rule_settings(request: &AdviceRequest, vietnamese: bool) -> (Settings, Ve
                 say(
                     "Ưu tiên nét và ổn định: độ phân giải cao nhất màn hình cho phép, khung hình vừa phải để mạng không quá tải.",
                     "Sharp and stable first: the highest resolution the screen allows, with a moderate frame rate so the network keeps up.",
+                ),
+            );
+        }
+        Goal::Max => {
+            resolution = "auto";
+            fps = if relay {
+                60
+            } else if refresh >= 120 {
+                120
+            } else if refresh >= 90 {
+                90
+            } else {
+                60
+            };
+            bitrate = if relay {
+                RELAY_MAX_MBPS
+            } else if matches!(learned, Some(Learned::Limited { .. })) {
+                bitrate
+            } else if direct {
+                bitrate.max(50)
+            } else {
+                bitrate * 13 / 10
+            };
+            reasons.insert(
+                0,
+                say(
+                    "Tối đa: độ phân giải gốc, khung hình cao nhất cả hai màn hình hiển thị được và bitrate cao nhất đường truyền chịu được. Máy host tự giảm khi mạng chậm.",
+                    "Maximum: native resolution, the highest frame rate both screens show and the highest bitrate the route carries. The host lowers it when the link slows.",
                 ),
             );
         }
@@ -454,7 +657,21 @@ pub fn rule_settings(request: &AdviceRequest, vietnamese: bool) -> (Settings, Ve
     };
     if let Some(mbps) = measured {
         // Goals may lean either way, but never past 80% of what was measured.
-        bitrate = bitrate.min(((mbps * 0.8).floor() as u32).max(2));
+        // A Direct link was not what was measured, so it is held to the
+        // Direct starting point instead.
+        let limit = ((mbps * 0.8).floor() as u32).max(2);
+        bitrate = if learned.is_some() {
+            // A real session outranks the server speed test.
+            bitrate
+        } else if direct {
+            bitrate.min(limit.max(direct_floor))
+        } else {
+            bitrate.min(limit)
+        };
+    }
+    // Goals lean, but never past what the route proved it holds.
+    if let Some(Learned::Limited { settled }) = learned {
+        bitrate = bitrate.min(mbps(settled * 1.1));
     }
     reasons.truncate(3);
     let settings = Settings {
@@ -517,7 +734,10 @@ fn prompt(request: &AdviceRequest, rules: &Settings, vietnamese: bool) -> String
          use hevc only when both computers list hevc; fps above 60 only when both refreshHz are at least that; \
          resolution no larger than the viewer display; prefer networkMode auto unless UDP is blocked (then relay).\n\
          downloadMbps and uploadMbps, when present, were measured just now between the computers and this server; \
-         keep bitrateMbps below 80% of the smaller one.\n\
+         keep bitrateMbps below 80% of the smaller one. When network.path is direct the computers do not use this server, \
+         so that test underestimates the link: do not go below startingPoint. \
+         network.lastSession, when present, is what the engines measured in the last real session on that route; \
+         it outranks the speed test.\n\
          startingPoint is what measured rules suggest; keep it unless a fact clearly calls for a change.\n\
          Give 1 to 3 reasons in {language}, each a full sentence for a non-technical person.\n\
          Facts (JSON): {facts}",
@@ -639,6 +859,7 @@ mod tests {
                 server_ms: None,
                 download_mbps: None,
                 upload_mbps: None,
+                last_session: None,
             },
             locale: None,
             goal: None,
@@ -656,7 +877,8 @@ mod tests {
 
     #[test]
     fn a_fast_direct_link_gets_high_quality_and_hevc() {
-        let (settings, _) = rule_settings(&request("direct", 12, true), false);
+        // Round trip known from the request: a route not yet proven Direct.
+        let (settings, _) = rule_settings(&request("unknown", 12, true), false);
         assert_eq!(settings.codec, "hevc");
         assert_eq!(settings.bitrate_mbps, 30);
         // The viewer screen is 60 Hz, so 120 FPS would be wasted.
@@ -667,7 +889,7 @@ mod tests {
     #[test]
     fn each_goal_leans_its_own_way_from_the_same_facts() {
         let pick = |goal: &str, rtt: u32| {
-            let mut request = request("direct", rtt, true);
+            let mut request = request("unknown", rtt, true);
             request.goal = Some(goal.into());
             let (settings, reasons) = rule_settings(&request, true);
             assert!(reasons.len() <= 3);
@@ -688,10 +910,110 @@ mod tests {
         assert_eq!(pick("responsive", 20), tuple("720p", 60, 21, "h264"));
     }
 
+    fn past(budget: f64, ceiling: f64, rtt: f64) -> PastSession {
+        PastSession {
+            rtt_ms: Some(rtt),
+            fps: Some(60.0),
+            delivered_mbps: Some(budget * 0.9),
+            budget_mbps: Some(budget),
+            ceiling_mbps: Some(ceiling),
+            seconds: 300,
+        }
+    }
+
+    #[test]
+    fn the_last_real_session_decides_the_bitrate() {
+        let plan = |session: PastSession, goal: &str| {
+            let mut request = request("direct", 90, true);
+            // Through the server only 10 Mb/s: a Direct route ignores it.
+            request.network.download_mbps = Some(10.0);
+            request.network.upload_mbps = Some(10.0);
+            request.network.last_session = Some(session);
+            request.goal = Some(goal.into());
+            rule_settings(&request, true)
+        };
+        // Held the full 25 Mb/s: room to grow.
+        let (settings, reasons) = plan(past(25.0, 25.0, 4.0), "balanced");
+        assert_eq!(settings.bitrate_mbps, 38);
+        assert!(reasons[0].contains("25 Mb/s"), "{reasons:?}");
+        // Settled at 18 of 40: stay near 18, even when sharp leans up.
+        assert_eq!(plan(past(18.0, 40.0, 4.0), "balanced").0.bitrate_mbps, 20);
+        assert_eq!(plan(past(18.0, 40.0, 4.0), "sharp").0.bitrate_mbps, 20);
+        // A short session proves nothing.
+        let mut short = past(25.0, 25.0, 4.0);
+        short.seconds = 5;
+        assert_eq!(plan(short, "balanced").0.bitrate_mbps, 25);
+    }
+
+    #[test]
+    fn a_direct_route_uses_its_own_round_trip_not_the_servers() {
+        // 90 ms through Singapore, 4 ms on the Direct route, 120 Hz screens.
+        let mut request = request("direct", 90, true);
+        request.viewer.refresh_hz = Some(120);
+        request.host.refresh_hz = Some(120);
+        request.network.server_ms = Some(45);
+        request.network.last_session = Some(past(25.0, 25.0, 4.0));
+        let (settings, _) = rule_settings(&request, true);
+        assert_eq!(settings.fps, 120);
+        // Unknown route: the server's round trip still counts.
+        request.network.path = Some("unknown".into());
+        assert_eq!(rule_settings(&request, true).0.fps, 60);
+    }
+
+    #[test]
+    fn max_takes_everything_the_route_and_screens_allow() {
+        let mut relay = request("relay", 40, false);
+        relay.goal = Some("max".into());
+        let mut request = request("direct", 4, true);
+        request.goal = Some("max".into());
+        request.viewer.refresh_hz = Some(120);
+        request.host.refresh_hz = Some(144);
+        let (settings, reasons) = rule_settings(&request, true);
+        assert_eq!((settings.resolution.as_str(), settings.fps), ("auto", 120));
+        assert!(settings.bitrate_mbps >= 50);
+        assert!(reasons[0].starts_with("Tối đa"));
+        // On the relay it is still bounded.
+        assert!(rule_settings(&relay, true).0.bitrate_mbps <= RELAY_MAX_MBPS);
+        // A route that proved its limit keeps it, even on Max.
+        request.network.last_session = Some(past(18.0, 40.0, 4.0));
+        assert_eq!(rule_settings(&request, true).0.bitrate_mbps, 20);
+    }
+
+    #[test]
+    fn a_direct_link_is_not_held_to_the_server_speed_test() {
+        let plan = |rtt: u32, down: f64, path: &str| {
+            let mut request = request(path, rtt, true);
+            request.network.download_mbps = Some(down);
+            request.network.upload_mbps = Some(down);
+            let (settings, reasons) = rule_settings(&request, true);
+            (settings.bitrate_mbps, reasons.join(" "))
+        };
+        // 20 Mb/s through the server would give 12; Direct starts from 25.
+        let (bitrate, reasons) = plan(20, 20.0, "direct");
+        assert_eq!(bitrate, 25);
+        assert!(reasons.contains("Direct"), "{reasons}");
+        assert_eq!(plan(20, 20.0, "unknown").0, 12);
+        // A fast server test still wins over the floor.
+        assert_eq!(plan(20, 100.0, "direct").0, 60);
+        // A slow Direct link (its own round trip, from the last session) starts lower.
+        let mut slow = request("direct", 20, true);
+        slow.network.download_mbps = Some(10.0);
+        slow.network.last_session = Some(PastSession {
+            rtt_ms: Some(120.0),
+            seconds: 300,
+            ..PastSession::default()
+        });
+        assert_eq!(rule_settings(&slow, true).0.bitrate_mbps, RELAY_MAX_MBPS);
+        // UDP blocked now: back on the relay rules.
+        let mut blocked = request("direct", 20, false);
+        blocked.network.download_mbps = Some(20.0);
+        assert!(rule_settings(&blocked, true).0.bitrate_mbps <= RELAY_MAX_MBPS);
+    }
+
     #[test]
     fn measured_bandwidth_sets_the_bitrate_instead_of_latency() {
         let plan = |down: f64, up: f64, goal: &str| {
-            let mut request = request("direct", 200, true);
+            let mut request = request("unknown", 200, true);
             request.network.download_mbps = Some(down);
             request.network.upload_mbps = Some(up);
             request.goal = Some(goal.into());

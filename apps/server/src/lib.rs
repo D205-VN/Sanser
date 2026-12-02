@@ -174,6 +174,10 @@ pub fn build_router(state: AppState) -> Router {
             post(routes::sessions::native_ready),
         )
         .route(
+            "/api/v2/sessions/{id}/quality",
+            post(routes::sessions::quality),
+        )
+        .route(
             "/api/v2/sessions/{id}/native-started",
             post(routes::sessions::native_started),
         )

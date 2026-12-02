@@ -1342,6 +1342,85 @@
     ]
    }
   },
+  "/api/v2/sessions/{id}/quality": {
+   "post": {
+    "tags": [
+     "Sessions"
+    ],
+    "summary": "Report what a session achieved",
+    "operationId": "post_api_v2_sessions_id_quality",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SessionQualityRequest"
+       }
+      }
+     }
+    },
+    "responses": {
+     "204": {
+      "description": "No content"
+     },
+     "401": {
+      "description": "Authentication is required.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation failed.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "Not found.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "429": {
+      "description": "Too many requests.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearerAuth": []
+     }
+    ]
+   }
+  },
   "/api/v2/sessions/{id}/native-started": {
    "post": {
     "tags": [
@@ -6053,6 +6132,9 @@
      "requestedCodec": {
       "type": "string"
      },
+     "requestedStream": {
+      "$ref": "#/components/schemas/RequestedStream"
+     },
      "selectedTransport": {
       "type": "string"
      },
@@ -6369,6 +6451,9 @@
      },
      "requestedCodec": {
       "type": "string"
+     },
+     "requestedStream": {
+      "$ref": "#/components/schemas/RequestedStream"
      }
     },
     "additionalProperties": false,
@@ -6809,6 +6894,9 @@
      },
      "endReason": {
       "type": "string"
+     },
+     "quality": {
+      "$ref": "#/components/schemas/SessionQuality"
      }
     }
    },
@@ -7151,6 +7239,130 @@
      "requesterDeviceId"
     ],
     "additionalProperties": false
+   },
+   "RequestedStream": {
+    "type": "object",
+    "description": "The requester's Custom stream settings. Sent and returned only with qualityProfile custom; the host encodes with these values.",
+    "properties": {
+     "resolution": {
+      "type": "string",
+      "enum": [
+       "auto",
+       "720p",
+       "1080p",
+       "1440p",
+       "2160p"
+      ]
+     },
+     "fps": {
+      "type": "integer",
+      "minimum": 30,
+      "maximum": 120
+     },
+     "bitrateMbps": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 200
+     }
+    },
+    "additionalProperties": false,
+    "required": [
+     "resolution",
+     "fps",
+     "bitrateMbps"
+    ]
+   },
+   "SessionQualityRequest": {
+    "type": "object",
+    "description": "What one side measured during a session. Only the viewer's rttMs and fps, and only the host's deliveredMbps, budgetMbps and ceilingMbps, are kept. Accepted until an hour after the session ends.",
+    "properties": {
+     "deviceId": {
+      "type": "string"
+     },
+     "rttMs": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 5000,
+      "description": "Viewer: median control round trip over the real route."
+     },
+     "fps": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 240,
+      "description": "Viewer: median frames completed per second."
+     },
+     "deliveredMbps": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1000,
+      "description": "Host: median rate that reached the viewer."
+     },
+     "budgetMbps": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1000,
+      "description": "Host: median rate its rate control settled at."
+     },
+     "ceilingMbps": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1000,
+      "description": "Host: the bitrate it was allowed to use."
+     },
+     "seconds": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Seconds of samples behind the numbers."
+     }
+    },
+    "additionalProperties": false,
+    "required": [
+     "deviceId"
+    ]
+   },
+   "SessionQuality": {
+    "type": "object",
+    "description": "What a session achieved, as reported by the viewer and the host.",
+    "properties": {
+     "rttMs": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 5000,
+      "description": "Viewer: median control round trip over the real route."
+     },
+     "fps": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 240,
+      "description": "Viewer: median frames completed per second."
+     },
+     "deliveredMbps": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1000,
+      "description": "Host: median rate that reached the viewer."
+     },
+     "budgetMbps": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1000,
+      "description": "Host: median rate its rate control settled at."
+     },
+     "ceilingMbps": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1000,
+      "description": "Host: the bitrate it was allowed to use."
+     },
+     "seconds": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Seconds of samples behind the numbers."
+     }
+    },
+    "required": [
+     "seconds"
+    ]
    }
   }
  }

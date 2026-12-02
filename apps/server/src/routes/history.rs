@@ -73,6 +73,8 @@ pub async fn list(
                 session.access_mode, session.sharing_id, session.selected_transport, \
                 session.created_at, session.accepted_at, session.ended_at, \
                 session.disconnect_reason, session.relay_used_at, \
+                session.quality_rtt_ms, session.quality_fps, session.quality_delivered_mbps, \
+                session.quality_budget_mbps, session.quality_ceiling_mbps, session.quality_seconds, \
                 requester.name AS requester_name, requester.platform AS requester_platform, \
                 requester.computer_id AS requester_computer_id, \
                 host.name AS host_name, host.platform AS host_platform, \
@@ -184,6 +186,24 @@ fn row_to_entry(row: sqlx::postgres::PgRow) -> Result<HistoryEntry, AppError> {
         ended_at,
         duration_seconds: duration(accepted_at, ended_at),
         end_reason,
+        quality: {
+            let get = |name: &str| {
+                row.try_get::<Option<f32>, _>(name)
+                    .map_err(AppError::from_db)
+            };
+            let quality = crate::models::SessionQuality {
+                rtt_ms: get("quality_rtt_ms")?,
+                fps: get("quality_fps")?,
+                delivered_mbps: get("quality_delivered_mbps")?,
+                budget_mbps: get("quality_budget_mbps")?,
+                ceiling_mbps: get("quality_ceiling_mbps")?,
+                seconds: row
+                    .try_get::<Option<i32>, _>("quality_seconds")
+                    .map_err(AppError::from_db)?
+                    .unwrap_or(0),
+            };
+            (quality.seconds > 0).then_some(quality)
+        },
         state,
     })
 }
@@ -287,6 +307,7 @@ mod tests {
             ended_at: None,
             duration_seconds: None,
             end_reason: None,
+            quality: None,
         };
         let cursor = decode_cursor(&encode_cursor(&entry).unwrap()).unwrap();
         assert_eq!((cursor.c, cursor.i.as_str()), (42, "b"));

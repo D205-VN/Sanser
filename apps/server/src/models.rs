@@ -110,6 +110,25 @@ pub struct HistoryEntry {
     pub duration_seconds: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub end_reason: Option<String>,
+    /// What the session achieved, when either side reported it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub quality: Option<SessionQuality>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionQuality {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rtt_ms: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fps: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub delivered_mbps: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub budget_mbps: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ceiling_mbps: Option<f32>,
+    pub seconds: i32,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -125,6 +144,9 @@ pub struct ConnectionSession {
     pub network_mode: NetworkMode,
     pub quality_profile: String,
     pub requested_codec: String,
+    /// The requester's own Custom settings; only with `qualityProfile: custom`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub requested_stream: Option<RequestedStream>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub selected_transport: Option<String>,
     pub created_at: i64,
@@ -140,6 +162,14 @@ pub struct ConnectionSession {
     /// Set when the requester is a guest without an account.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub guest: Option<SessionGuest>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RequestedStream {
+    pub resolution: String,
+    pub fps: i32,
+    pub bitrate_mbps: i32,
 }
 
 #[derive(Debug, Clone, Serialize)]

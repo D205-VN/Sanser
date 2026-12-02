@@ -1,4 +1,4 @@
-export const SANSER_VERSION = '2.3.40' as const;
+export const SANSER_VERSION = '2.3.41' as const;
 export const PROTOCOL_VERSION = 2 as const;
 export const NATIVE_PROTOCOL = 'Native direct' as const;
 
@@ -210,6 +210,8 @@ export interface HistoryEntry {
   endedAt: string | null;
   durationSeconds: number | null;
   endReason: string | null;
+  /** What the session achieved, when the engines reported it. */
+  quality?: import('./sessionQuality').SessionQuality;
 }
 
 export interface HistoryQuery {
@@ -262,6 +264,15 @@ export interface ConnectionSession {
   /** Present when the requester is a guest without an account. */
   /** `friend`: a friend's account asked, not a one-time code. */
   guest?: { name: string; friend?: boolean };
+  /** The requester's Custom values; the host encodes with them. */
+  requestedStream?: RequestedStream;
+}
+
+/** Custom stream values a viewer sends with its connection request. */
+export interface RequestedStream {
+  resolution: StreamPreferences['resolution'];
+  fps: StreamPreferences['fps'];
+  bitrateMbps: number;
 }
 
 export interface CreatedGuestGrant {

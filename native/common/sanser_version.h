@@ -4,7 +4,7 @@
 #include <string_view>
 
 #ifndef SANSER_VERSION
-#define SANSER_VERSION "2.3.40"
+#define SANSER_VERSION "2.3.41"
 #endif
 
 #ifndef SANSER_PROTOCOL_VERSION

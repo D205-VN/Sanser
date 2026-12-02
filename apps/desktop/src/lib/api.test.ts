@@ -123,6 +123,22 @@ describe('normalizeServerUrl', () => {
     });
   });
 
+  it('sends Custom stream values with a session request and reads them back', async () => {
+    const session = { id: 's1', requesterDeviceId: 'r', hostDeviceId: 'h', state: 'pending', networkMode: 'auto', qualityProfile: 'custom', requestedCodec: 'auto',
+      requestedStream: { resolution: '1440p', fps: 60, bitrateMbps: 30 }, createdAt: 1_700_000_000, updatedAt: 1_700_000_000 };
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(new Response(JSON.stringify(session), { status: 200, headers: { 'content-type': 'application/json' } }));
+    vi.stubGlobal('fetch', fetchMock);
+    const client = new ApiClient('https://sanser.example', () => Promise.resolve('access-token'));
+    const created = await client.createSession('h', 'r', 'auto', 'custom', 'auto', 'control', { resolution: '1440p', fps: 60, bitrateMbps: 30 });
+    const init = fetchMock.mock.calls[0]?.[1];
+    const body = JSON.parse(typeof init?.body === 'string' ? init.body : '{}') as Record<string, unknown>;
+    expect(body.requestedStream).toEqual({ resolution: '1440p', fps: 60, bitrateMbps: 30 });
+    expect(created.requestedStream).toEqual({ resolution: '1440p', fps: 60, bitrateMbps: 30 });
+    await client.createSession('h', 'r', 'auto', 'balanced', 'auto', 'control', { resolution: '1440p', fps: 60, bitrateMbps: 30 });
+    const preset = fetchMock.mock.calls[1]?.[1];
+    expect(JSON.parse(typeof preset?.body === 'string' ? preset.body : '{}')).not.toHaveProperty('requestedStream');
+  });
+
   it('marks a device offline through the dedicated presence endpoint', async () => {
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
       new Response(

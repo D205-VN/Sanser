@@ -466,6 +466,8 @@ struct Report {
     delay_sample_count: u64,
     status: &'static str,
     maxima: BTreeMap<String, f64>,
+    #[serde(skip)]
+    quality: crate::session_quality::QualityTracker,
     performance: sanser_diagnostics::NativePerformance,
     performance_findings: Vec<&'static str>,
     samples: VecDeque<Sample>,
@@ -542,6 +544,7 @@ impl Report {
             delay_sample_count: 0,
             status: "awaiting-measurements",
             maxima: BTreeMap::new(),
+            quality: crate::session_quality::QualityTracker::default(),
             performance: sanser_diagnostics::NativePerformance::default(),
             performance_findings: Vec::new(),
             samples: VecDeque::new(),
@@ -550,6 +553,8 @@ impl Report {
     fn observe(&mut self, sample: Sample) {
         self.performance
             .observe(&sample.source, &sample.values, sample.at_ms);
+        self.quality
+            .observe(self.kind, &sample.source, &sample.values, sample.at_ms);
         self.performance_findings = self.performance.findings(sample.at_ms, self.requested_fps);
         if matches!(
             sample.source.as_str(),
@@ -653,6 +658,8 @@ pub(crate) struct PerformanceUpdate {
     ended: bool,
     performance: sanser_diagnostics::NativePerformance,
     findings: Vec<&'static str>,
+    /// What the session achieved; the app sends it to the server at the end.
+    quality: crate::session_quality::SessionQuality,
 }
 impl Report {
     fn performance_update(&self) -> PerformanceUpdate {
@@ -668,6 +675,7 @@ impl Report {
             ended: self.ended,
             performance: self.performance.clone(),
             findings: self.performance.findings(now_ms(), self.requested_fps),
+            quality: self.quality.summary(self.requested_bitrate_kbps, self.kind),
         }
     }
 }

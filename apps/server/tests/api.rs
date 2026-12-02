@@ -1310,9 +1310,21 @@ async fn devices_and_session_state_machine_enforce_ownership() {
         "requesterDeviceId": requester_id,
         "hostDeviceId": host_id,
         "networkMode":"direct",
-        "qualityProfile":"competitive",
-        "requestedCodec":"hevc"
+        "qualityProfile":"custom",
+        "requestedCodec":"hevc",
+        "requestedStream": {"resolution":"1440p","fps":120,"bitrateMbps":35}
     });
+    let mut odd_stream = session_request.clone();
+    odd_stream["requestedStream"]["fps"] = json!(240);
+    let refused = server
+        .request(
+            Method::POST,
+            "/api/v2/sessions",
+            Some(odd_stream),
+            Some(access),
+        )
+        .await;
+    assert_eq!(refused.0, StatusCode::UNPROCESSABLE_ENTITY, "{}", refused.1);
     let (first_create, second_create) = tokio::join!(
         server.request(
             Method::POST,
@@ -1352,6 +1364,11 @@ async fn devices_and_session_state_machine_enforce_ownership() {
     assert_eq!(host_queue.0, StatusCode::OK, "{}", host_queue.1);
     assert_eq!(host_queue.1["items"][0]["id"], session_id);
     assert_eq!(host_queue.1["items"][0]["requesterDeviceId"], requester_id);
+    // The host gets the viewer's Custom values to encode with.
+    assert_eq!(
+        host_queue.1["items"][0]["requestedStream"],
+        json!({"resolution":"1440p","fps":120,"bitrateMbps":35})
+    );
     assert_eq!(
         server
             .request(
@@ -1564,6 +1581,58 @@ async fn devices_and_session_state_machine_enforce_ownership() {
         .await;
     assert_eq!(disconnected.1["state"], "disconnected");
     assert_eq!(disconnected.1["disconnectReason"], "device_offline");
+    // After the session ends each side reports what it measured; each keeps
+    // only its own fields.
+    let quality_url = format!("/api/v2/sessions/{session_id}/quality");
+    let report = |device: &str, body: serde_json::Value| {
+        let mut body = body;
+        body["deviceId"] = json!(device);
+        server.request(Method::POST, &quality_url, Some(body), Some(access))
+    };
+    let viewer_report = report(
+        &requester_id,
+        json!({"rttMs":4.5,"fps":59.5,"budgetMbps":999,"seconds":120}),
+    )
+    .await;
+    assert_eq!(
+        viewer_report.0,
+        StatusCode::NO_CONTENT,
+        "{}",
+        viewer_report.1
+    );
+    let host_report = report(
+        &host_id,
+        json!({"rttMs":900,"deliveredMbps":22,"budgetMbps":24,"ceilingMbps":25,"seconds":118}),
+    )
+    .await;
+    assert_eq!(host_report.0, StatusCode::NO_CONTENT, "{}", host_report.1);
+    assert_eq!(
+        report(&host_id, json!({"fps":-1})).await.0,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    assert_eq!(
+        report(&Uuid::new_v4().to_string(), json!({"fps":60}))
+            .await
+            .0,
+        StatusCode::NOT_FOUND
+    );
+    let history = server
+        .request(
+            Method::GET,
+            &format!("/api/v2/account/history?deviceIds={host_id}&direction=incoming"),
+            None,
+            Some(access),
+        )
+        .await;
+    assert_eq!(history.0, StatusCode::OK, "{}", history.1);
+    let entry = history.1["items"]
+        .as_array()
+        .and_then(|items| items.iter().find(|item| item["id"] == session_id))
+        .expect("session in history");
+    assert_eq!(
+        entry["quality"],
+        json!({"rttMs":4.5,"fps":59.5,"deliveredMbps":22.0,"budgetMbps":24.0,"ceilingMbps":25.0,"seconds":120})
+    );
     assert_eq!(
         server
             .request(

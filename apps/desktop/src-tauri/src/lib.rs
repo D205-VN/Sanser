@@ -17,6 +17,7 @@ mod models;
 mod problem_report;
 mod relay;
 mod running_apps;
+mod session_quality;
 mod sharing_engine;
 mod storage;
 mod tray;

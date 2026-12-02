@@ -3,6 +3,7 @@
   import { canWake, wakeDevice } from '../lib/wakeOnLan';
   import { groupComputers, isOlderRegistration, type Computer } from '../lib/computers';
   import { nativeCompatibilityReason } from '../lib/nativeCompatibility';
+  import { requestedStreamOf } from '../lib/streamProfile';
   import { SvelteSet } from 'svelte/reactivity';
   import { onMount } from 'svelte';
   import Icon from '../components/Icon.svelte';
@@ -111,7 +112,9 @@
         requesterDeviceId,
         $preferences.networkMode,
         $preferences.stream.profile,
-        $preferences.stream.codec
+        $preferences.stream.codec,
+        'control',
+        requestedStreamOf($preferences.stream)
       );
       if (!mounted || client !== session.client()) {
         await client.disconnectSession(created.id).catch(() => undefined);

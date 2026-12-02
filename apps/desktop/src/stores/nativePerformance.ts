@@ -1,5 +1,6 @@
 import { writable } from 'svelte/store';
 import type { DirectRouteHealth } from './diagnostics';
+import type { SessionQuality } from '../lib/sessionQuality';
 
 export interface NativeMetric {
   latestMs: number;
@@ -33,6 +34,8 @@ export interface NativePerformanceUpdate {
   ended: boolean;
   performance: { metrics: Record<string, NativeMetric>; audio?: { counters: Record<string, NativeAudioCounter> } };
   findings: string[];
+  /** What the run achieved so far; sent to the server when it ends. */
+  quality?: SessionQuality;
 }
 
 const store = writable<Partial<Record<'client' | 'host', NativePerformanceUpdate>>>({});

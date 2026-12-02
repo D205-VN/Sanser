@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_PREFERENCES } from '../stores/preferences';
-import { resolveStreamProfile, resolveStreamSize } from './streamProfile';
+import { requestedStreamOf, resolveRequestStream, resolveStreamProfile, resolveStreamSize } from './streamProfile';
+import { normalizeRequestedStream } from './api';
 
 describe('stream profiles', () => {
   it('uses the requested profile on both endpoints, independently of the saved host profile', () => {
@@ -23,5 +24,23 @@ describe('stream profiles', () => {
     expect(resolveStreamSize('1080p', 'legacy')).toEqual({ width: 1920, height: 1080 });
     expect(resolveStreamSize('auto', 'snv2')).toEqual({ width: 1920, height: 1080 });
     expect(resolveStreamSize('1440p', 'legacy')).toEqual({ width: 2560, height: 1440 });
+  });
+  it('encodes with the viewer\'s Custom values instead of the host\'s own', () => {
+    const host = { ...DEFAULT_PREFERENCES.stream, profile: 'custom' as const, resolution: '720p' as const, fps: 30 as const, bitrateMbps: 6 };
+    const viewer = { resolution: '1440p' as const, fps: 120 as const, bitrateMbps: 35 };
+    expect(resolveRequestStream(host, 'custom', viewer)).toMatchObject(viewer);
+    // An older viewer sends nothing: the host's Custom values stay.
+    expect(resolveRequestStream(host, 'custom')).toMatchObject({ resolution: '720p', fps: 30, bitrateMbps: 6 });
+    // Presets ignore stray values.
+    expect(resolveRequestStream(host, 'balanced', viewer)).toMatchObject({ resolution: '1080p', fps: 60, bitrateMbps: 20 });
+  });
+  it('sends values only for Custom and rejects odd ones from the server', () => {
+    const stream = { ...DEFAULT_PREFERENCES.stream, profile: 'custom' as const, resolution: '1080p' as const, fps: 60 as const, bitrateMbps: 25 };
+    expect(requestedStreamOf(stream)).toEqual({ resolution: '1080p', fps: 60, bitrateMbps: 25 });
+    expect(requestedStreamOf({ ...stream, profile: 'balanced' })).toBeUndefined();
+    expect(normalizeRequestedStream({ resolution: '1080p', fps: 75, bitrateMbps: 24.6 })).toEqual({ resolution: '1080p', fps: 60, bitrateMbps: 25 });
+    expect(normalizeRequestedStream({ resolution: '8k', fps: 60, bitrateMbps: 20 })).toBeUndefined();
+    expect(normalizeRequestedStream({ resolution: '1080p', fps: 60, bitrateMbps: 500 })).toBeUndefined();
+    expect(normalizeRequestedStream(null)).toBeUndefined();
   });
 });

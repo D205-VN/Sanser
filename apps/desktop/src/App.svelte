@@ -22,6 +22,7 @@
   import GuestSession from './pages/GuestSession.svelte';
   import { diagnostics, networkDiagnostics, type DirectRouteHealth, type DirectPathsUpdate } from './stores/diagnostics';
   import { nativePerformance, type NativePerformanceUpdate } from './stores/nativePerformance';
+  import { reportSessionQuality } from './lib/sessionQuality';
   import { connection } from './stores/connection';
   import { fecHealth, type FecHealthUpdate } from './stores/fecHealth';
   import { host } from './stores/host';
@@ -240,7 +241,14 @@
           const fec = await listen<FecHealthUpdate>('fec-health', (event) => fecHealth.update(event.payload)).catch(() => undefined);
           if (routeHealthLifecycle.signal.aborted) fec?.();
           else stopFec = fec;
-          const stop = await listen<NativePerformanceUpdate>('native-performance', (event) => nativePerformance.update(event.payload))
+          const stop = await listen<NativePerformanceUpdate>('native-performance', (event) => {
+            nativePerformance.update(event.payload);
+            // Only the signed-in account learns from its own sessions.
+            if (event.payload.ended && $session.mode === 'cloud') {
+              const deviceId = event.payload.kind === 'host' ? $host.deviceId : $presence.deviceId;
+              void reportSessionQuality(event.payload, session.client(), deviceId);
+            }
+          })
             .catch(() => undefined);
           if (routeHealthLifecycle.signal.aborted) stop?.();
           else stopPerformance = stop;
