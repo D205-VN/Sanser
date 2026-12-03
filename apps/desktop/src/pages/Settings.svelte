@@ -9,6 +9,7 @@
   import ReportProblem from '../components/ReportProblem.svelte';
   import StreamAdvisor from '../components/StreamAdvisor.svelte';
   import { normalizeServerUrl } from '../lib/api';
+  import { resolveStreamProfile } from '../lib/streamProfile';
   import type { LoginSession, NetworkMode, Preferences, QualityProfile, RuntimeStatus, SettingsSection, VideoCodec } from '../lib/types';
   import { exportDiagnostics, loginItemStatus, setLoginItem, type LoginItemStatus } from '../lib/platform';
   import { syncWakeOnLan } from '../lib/wakeOnLan';
@@ -89,8 +90,12 @@
     }
   }
 
+  // The Video section shows what the chosen quality really uses. Editing one
+  // value starts Custom from those values, not from older Custom values.
+  const effectiveStream = $derived(resolveStreamProfile($preferences.stream));
   async function saveStream(update: Partial<typeof $preferences.stream>): Promise<void> {
-    await saveRoot({ stream: { ...$preferences.stream, ...update, profile: update.profile ?? 'custom' } });
+    const base = update.profile ? $preferences.stream : effectiveStream;
+    await saveRoot({ stream: { ...base, ...update, profile: update.profile ?? 'custom' } });
   }
 
   async function saveHost(update: Partial<typeof $preferences.host>): Promise<void> {
@@ -235,9 +240,9 @@
           <div><h2 class="card-title">{$t('Video')}</h2><p class="card-subtitle">{$t('Editing a video option switches to Custom. Presets use the values listed in Stream.')}</p></div>
           <div class="grid two">
             <div class="field"><label for="codec">{$t('Codec')}</label><select id="codec" class="select" value={$preferences.stream.codec} onchange={(event) => saveStream({ codec: (event.currentTarget as HTMLSelectElement).value as VideoCodec })}><option value="auto">{$t('Auto')}</option><option value="h264">{$t('H.264 · compatibility')}</option><option value="hevc">{$t('HEVC · smaller bitrate')}</option></select></div>
-            <div class="field"><label for="resolution">{$t('Resolution')}</label><select id="resolution" class="select" value={$preferences.stream.resolution} onchange={(event) => saveStream({ resolution: (event.currentTarget as HTMLSelectElement).value as typeof $preferences.stream.resolution })}><option value="auto">{$t('Auto')}</option><option value="720p">1280 × 720</option><option value="1080p">1920 × 1080</option><option value="1440p">2560 × 1440</option><option value="2160p">3840 × 2160</option></select></div>
-            <div class="field"><label for="fps">{$t('Frame rate')}</label><select id="fps" class="select" value={$preferences.stream.fps} onchange={(event) => saveStream({ fps: Number((event.currentTarget as HTMLSelectElement).value) as typeof $preferences.stream.fps })}><option value={30}>{$t('30 FPS')}</option><option value={60}>{$t('60 FPS')}</option><option value={90}>{$t('90 FPS')}</option><option value={120}>{$t('120 FPS')}</option></select></div>
-            <div class="field"><label for="bitrate">{$t('Bitrate')} · {$preferences.stream.bitrateMbps} Mb/s</label><input id="bitrate" type="range" min="1" max="100" step="1" value={$preferences.stream.bitrateMbps} onchange={(event) => saveStream({ bitrateMbps: Number((event.currentTarget as HTMLInputElement).value) })} /></div>
+            <div class="field"><label for="resolution">{$t('Resolution')}</label><select id="resolution" class="select" value={effectiveStream.resolution} onchange={(event) => saveStream({ resolution: (event.currentTarget as HTMLSelectElement).value as typeof $preferences.stream.resolution })}><option value="auto">{$t('Auto')}</option><option value="720p">1280 × 720</option><option value="1080p">1920 × 1080</option><option value="1440p">2560 × 1440</option><option value="2160p">3840 × 2160</option></select></div>
+            <div class="field"><label for="fps">{$t('Frame rate')}</label><select id="fps" class="select" value={effectiveStream.fps} onchange={(event) => saveStream({ fps: Number((event.currentTarget as HTMLSelectElement).value) as typeof $preferences.stream.fps })}><option value={30}>{$t('30 FPS')}</option><option value={60}>{$t('60 FPS')}</option><option value={90}>{$t('90 FPS')}</option><option value={120}>{$t('120 FPS')}</option></select></div>
+            <div class="field"><label for="bitrate">{$t('Bitrate')} · {effectiveStream.bitrateMbps} Mb/s</label><input id="bitrate" type="range" min="1" max="100" step="1" value={effectiveStream.bitrateMbps} onchange={(event) => saveStream({ bitrateMbps: Number((event.currentTarget as HTMLInputElement).value) })} /></div>
           </div>
           <div class="notice">{$t('Choose Auto unless you need a specific video format. HEVC requires support on both computers.')}</div>
         </article>
