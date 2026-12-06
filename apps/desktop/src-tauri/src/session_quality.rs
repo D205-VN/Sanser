@@ -73,7 +73,11 @@ impl QualityTracker {
         at_ms: u64,
     ) {
         match (kind, source) {
-            (EngineKind::Client, "SNV2_CONTROL_TIMING") => {
+            // The legacy Windows host to Mac pair reports the same round
+            // trip under its own name. Its frame counts follow screen changes
+            // (an idle desktop sends few frames), so they say nothing about
+            // what the link can carry and are left out.
+            (EngineKind::Client, "SNV2_CONTROL_TIMING" | "SNINPUT_TIMING") => {
                 if let Some(rtt) = values.get("appRttMs").filter(|ms| **ms < 5_000.0) {
                     push(&mut self.rtt, *rtt);
                     self.mark(at_ms);
@@ -108,6 +112,24 @@ impl QualityTracker {
                 ) {
                     push(&mut self.delivered, bytes * 8.0 / window / 1_000.0);
                 }
+                self.mark(at_ms);
+            }
+            // The legacy Windows host logs each rate decision: what reached
+            // the viewer and the bitrate it settled at.
+            (EngineKind::Host, "SNV1_ADAPT") => {
+                if let Some(current) = values.get("currentMbps").filter(|mbps| **mbps > 0.0) {
+                    push(&mut self.budget, *current);
+                }
+                if let Some(delivered) = values.get("deliveredMbps").filter(|mbps| **mbps > 0.0) {
+                    push(&mut self.delivered, *delivered);
+                }
+                self.mark(at_ms);
+            }
+            // Rate decisions are logged only when something changes, so the
+            // legacy host's regular stats lines tell how long it streamed.
+            (EngineKind::Host, source)
+                if source.starts_with("SNU1") || source.starts_with("SNV1") =>
+            {
                 self.mark(at_ms);
             }
             _ => {}
@@ -173,6 +195,61 @@ mod tests {
         assert_eq!(summary.fps, Some(60.0));
         assert_eq!(summary.ceiling_mbps, None);
         assert_eq!(summary.seconds, 59);
+    }
+
+    #[test]
+    fn the_legacy_pair_reports_round_trip_and_rate_but_not_screen_driven_frames() {
+        let mut viewer = QualityTracker::default();
+        for (second, rtt) in (0_u32..).zip([12.0, 13.0, 69.0, 12.5, 12.0]) {
+            let at = 1_000 * u64::from(second + 1);
+            viewer.observe(
+                EngineKind::Client,
+                "SNINPUT_TIMING",
+                &values(&[("appRttMs", rtt)]),
+                at,
+            );
+            viewer.observe(
+                EngineKind::Client,
+                "SNV1_RENDER_STATS",
+                &values(&[("rendered", 3.0)]),
+                at,
+            );
+        }
+        let summary = viewer.summary(17_000, EngineKind::Client);
+        assert_eq!(summary.rtt_ms, Some(12.5));
+        assert_eq!(summary.fps, None);
+        assert_eq!(summary.seconds, 4);
+
+        let mut host = QualityTracker::default();
+        host.observe(
+            EngineKind::Host,
+            "SNU1_STATS",
+            &values(&[("sent", 1.0)]),
+            1_000,
+        );
+        host.observe(
+            EngineKind::Host,
+            "SNV1_ADAPT",
+            &values(&[("currentMbps", 14.0), ("deliveredMbps", 13.0)]),
+            5_000,
+        );
+        host.observe(
+            EngineKind::Host,
+            "SNV1_ADAPT",
+            &values(&[("currentMbps", 16.0), ("deliveredMbps", 0.0)]),
+            9_000,
+        );
+        host.observe(
+            EngineKind::Host,
+            "SNU1_STATS",
+            &values(&[("sent", 2.0)]),
+            31_000,
+        );
+        let summary = host.summary(17_000, EngineKind::Host);
+        assert_eq!(summary.budget_mbps, Some(15.0));
+        assert_eq!(summary.delivered_mbps, Some(13.0));
+        assert_eq!(summary.ceiling_mbps, Some(17.0));
+        assert_eq!(summary.seconds, 30);
     }
 
     #[test]

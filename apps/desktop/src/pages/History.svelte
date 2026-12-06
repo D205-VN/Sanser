@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { t, tk } from '../lib/i18n';
+  import { t, tk, intlLocale } from '../lib/i18n';
   import { formatDuration, historyQuery, statusLabel, type HistoryFilter } from '../lib/history';
   import type { HistoryEntry } from '../lib/types';
   import Icon from '../components/Icon.svelte';
@@ -30,7 +30,7 @@
   function when(value: string): string {
     const date = new Date(value);
     return Number.isFinite(date.getTime())
-      ? date.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+      ? date.toLocaleString($intlLocale, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
       : '—';
   }
   function name(id: string, label: string): string {

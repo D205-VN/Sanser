@@ -75,7 +75,9 @@ fn decode(value: &[u8]) -> Option<Vec<u8>> {
         _ => None,
     };
     value
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|p| Some((nibble(p[0])? << 4) | nibble(p[1])?))
         .collect()
 }

@@ -2006,7 +2006,7 @@ mod tests {
         for wire in [None, Some("snv2")] {
             let mut host = request(EngineKind::Host);
             host.wire_protocol = wire.map(Into::into);
-            assert!(values(&build_args(&host)?).is_empty());
+            assert_eq!(values(&build_args(&host)?), Vec::<String>::new());
             host.blocked_apps = vec!["com.google.Chrome".into(), " chrome.exe ".into()];
             let expected: Vec<String> = own_blocked_app_id()
                 .into_iter()
@@ -2029,7 +2029,7 @@ mod tests {
         let mut viewer = request(EngineKind::Client);
         viewer.wire_protocol = Some("snv2".into());
         viewer.blocked_apps = vec!["chrome.exe".into()];
-        assert!(values(&build_args(&viewer)?).is_empty());
+        assert_eq!(values(&build_args(&viewer)?), Vec::<String>::new());
         Ok(())
     }
     #[test]

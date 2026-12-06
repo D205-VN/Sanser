@@ -28,6 +28,22 @@ A goal (balanced, smooth and stable, sharp and stable, fastest response,
 maximum) leans the answer one way: more FPS, more resolution, smaller frames
 with H.264, or everything the route proved it carries.
 
+## Ultra low latency is a switch
+
+Ultra low latency (show the newest frame, skip late ones, recover quickly)
+used to exist only as the Ultra Low Latency preset at 25 Mb/s. It is now
+also a switch under Settings → Quality that works with any profile, for
+example Custom at 720p and 6 Mb/s on a slow network. The preset keeps it on.
+
+- The viewer sends `ultraLowLatency: true` when it connects and with
+  `POST /api/v2/sessions/{id}/stream` when the switch changes during a
+  session. The server stores it (migration 0023) and the host turns on
+  latest-frame pacing for that session.
+- The advisor suggests it for the fastest-response goal on any route but
+  the relay, where jitter would make skipped frames look choppy. The rules
+  decide it; a language model answer cannot turn it on. An older server
+  says nothing, and the app then keeps the switch as it was.
+
 **Maximum** sends native resolution and the highest frame rate both screens
 show (120, 90 or 60). On a Direct route the bitrate starts from 50 Mb/s;
 on the relay it stays at 15 Mb/s. When the last session proved a lower
@@ -50,6 +66,11 @@ reports what it actually achieved:
     (`SNV2_TRANSPORT_HEALTH`) and its ceiling.
   The server keeps only each side's own fields. Guest and friend sessions
   report nothing.
+- Legacy Windows hosts with a Mac viewer report too: the viewer sends its
+  round trip (`SNINPUT_TIMING`), the host its rate (`SNV1_ADAPT`). Legacy
+  frame counts follow screen changes, so their FPS is not used.
+- The phone app sends its median round trip and received frame rate when a
+  session of at least 20 seconds ends on its own account.
 - The account history returns them as `quality`. Suggest settings reads the
   chosen host's incoming sessions and sends the newest one on the same route
   as `network.lastSession`.

@@ -1,4 +1,4 @@
-export const SANSER_VERSION = '2.3.43' as const;
+export const SANSER_VERSION = '2.3.44' as const;
 export const PROTOCOL_VERSION = 2 as const;
 export const NATIVE_PROTOCOL = 'Native direct' as const;
 
@@ -84,6 +84,8 @@ export interface StreamPreferences {
   resolution: 'auto' | '720p' | '1080p' | '1440p' | '2160p';
   fps: 30 | 60 | 90 | 120;
   bitrateMbps: number;
+  /** Latest-frame pacing with any profile; Ultra Low Latency always has it. */
+  ultraLowLatency: boolean;
 }
 
 export interface HostPreferences {
@@ -253,6 +255,8 @@ export interface ConnectionSession {
   networkMode: NetworkMode;
   qualityProfile: QualityProfile;
   requestedCodec: VideoCodec;
+  /** The viewer asked for latest-frame pacing on top of its profile. */
+  ultraLowLatency?: boolean;
   createdAt: string;
   updatedAt?: string;
   requesterReadyAt?: string;

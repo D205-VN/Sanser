@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { t } from '../lib/i18n';
+  import { t, intlLocale } from '../lib/i18n';
   import BrandMark from './BrandMark.svelte';
   import { examSeat } from '../stores/exam';
 
@@ -23,7 +23,7 @@
     } finally { unlocking = false; }
   }
 
-  const synced = $derived($examSeat.lastSyncAt ? new Date($examSeat.lastSyncAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : null);
+  const synced = $derived($examSeat.lastSyncAt ? new Date($examSeat.lastSyncAt).toLocaleTimeString($intlLocale, { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : null);
 </script>
 
 <main class="exam-lock" class:paused={policy?.memberState === 'paused' && !reconnecting}>

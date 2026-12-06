@@ -40,6 +40,9 @@ pub struct CreateSessionRequest {
     /// Sent with the Custom profile so the host uses the requester's values.
     #[serde(default)]
     requested_stream: Option<crate::models::RequestedStream>,
+    /// Ultra low latency pacing, for any profile.
+    #[serde(default)]
+    ultra_low_latency: bool,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -189,6 +192,8 @@ pub struct UpdateStreamRequest {
     requested_codec: String,
     #[serde(default)]
     requested_stream: Option<crate::models::RequestedStream>,
+    #[serde(default)]
+    ultra_low_latency: bool,
 }
 
 pub async fn update_stream(
@@ -234,7 +239,8 @@ pub async fn update_stream(
     }
     let changed = sqlx::query(
         "UPDATE connection_sessions SET quality_profile=$1, requested_codec=$2, \
-         requested_resolution=$3, requested_fps=$4, requested_bitrate_mbps=$5, updated_at=$6 \
+         requested_resolution=$3, requested_fps=$4, requested_bitrate_mbps=$5, updated_at=$6, \
+         ultra_low_latency=$10 \
          WHERE id=$7 AND user_id=$8 AND requester_device_id=$9 AND sharing_id IS NULL \
            AND state IN ('pending', 'accepted')",
     )
@@ -251,6 +257,7 @@ pub async fn update_stream(
     .bind(&id)
     .bind(&auth.user_id)
     .bind(&device)
+    .bind(request.ultra_low_latency)
     .execute(&state.pool)
     .await
     .map_err(AppError::from_db)?
@@ -442,13 +449,17 @@ pub async fn create(
     .execute(&mut *transaction)
     .await
     .map_err(AppError::from_db)?;
-    sqlx::query("UPDATE connection_sessions SET access_mode=$1 WHERE id=$2 AND user_id=$3")
-        .bind(request.access_mode.as_str())
-        .bind(&id)
-        .bind(&auth.user_id)
-        .execute(&mut *transaction)
-        .await
-        .map_err(AppError::from_db)?;
+    sqlx::query(
+        "UPDATE connection_sessions SET access_mode=$1, ultra_low_latency=$4 \
+         WHERE id=$2 AND user_id=$3",
+    )
+    .bind(request.access_mode.as_str())
+    .bind(&id)
+    .bind(&auth.user_id)
+    .bind(request.ultra_low_latency)
+    .execute(&mut *transaction)
+    .await
+    .map_err(AppError::from_db)?;
     if let Some(stream) = &requested_stream {
         sqlx::query(
             "UPDATE connection_sessions SET requested_resolution=$1, requested_fps=$2, \
@@ -934,6 +945,9 @@ fn row_to_session(row: sqlx::postgres::PgRow) -> Result<ConnectionSession, AppEr
         network_mode: parse_network_mode(&network_mode)?,
         quality_profile: row.try_get("quality_profile").map_err(AppError::from_db)?,
         requested_codec: row.try_get("requested_codec").map_err(AppError::from_db)?,
+        ultra_low_latency: row
+            .try_get("ultra_low_latency")
+            .map_err(AppError::from_db)?,
         requested_stream: match (
             row.try_get::<Option<String>, _>("requested_resolution")
                 .map_err(AppError::from_db)?,

@@ -147,6 +147,9 @@ pub struct ConnectionSession {
     /// The requester's own Custom settings; only with `qualityProfile: custom`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub requested_stream: Option<RequestedStream>,
+    /// The viewer asked for ultra low latency pacing with any profile.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub ultra_low_latency: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub selected_transport: Option<String>,
     pub created_at: i64,

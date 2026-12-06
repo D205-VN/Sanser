@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'api.dart';
+import 'session_quality.dart';
 import 'native_engine.dart';
 import 'preferences.dart';
 import 'direct_connection.dart';
@@ -131,6 +132,7 @@ class MobileController extends ChangeNotifier {
   };
   final Stopwatch _diagnosticClock = Stopwatch()..start();
   final List<Json> _diagnosticSamples = [];
+  final SessionQualityTracker _quality = SessionQualityTracker();
   int? _lastVideoFrames, _lastVideoAt;
   Json _lastMediaCounters = {};
   Json diagnosticReport() => {
@@ -607,6 +609,7 @@ class MobileController extends ChangeNotifier {
       if (pathRevision == null) {
         _diagnosticSamples.clear();
         _diagnosticClock.reset();
+        _quality.reset();
       }
       _lastVideoAt = null;
       _lastVideoFrames = null;
@@ -1008,6 +1011,11 @@ class MobileController extends ChangeNotifier {
         if (value is num && value.isFinite) sample[key] = value;
       }
       _diagnosticSamples.add(sample);
+      _quality.add(
+        atMs: sample['atMs'] as int,
+        rttMs: sample['rttMs'] as num?,
+        fps: sample['videoFps'] as num?,
+      );
       if (_diagnosticSamples.length > 120) _diagnosticSamples.removeAt(0);
     }
     telemetry = {...telemetry, ...event};
@@ -1480,6 +1488,22 @@ class MobileController extends ChangeNotifier {
       /* server cleanup must still run */
     }
     await direct?.cancel();
+    // Only sessions on this account; a friend's session belongs to theirs.
+    final quality = _quality.take();
+    if (old != null &&
+        scope == null &&
+        quality != null &&
+        deviceId.isNotEmpty) {
+      unawaited(
+        api
+            .request(
+              '/api/v2/sessions/${old['id']}/quality',
+              method: 'POST',
+              body: {'deviceId': deviceId, ...quality},
+            )
+            .then((_) {}, onError: (_) {}),
+      );
+    }
     try {
       if (old != null) {
         await api.request(

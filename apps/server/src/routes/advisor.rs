@@ -222,6 +222,9 @@ pub struct Settings {
     bitrate_mbps: u32,
     codec: String,
     network_mode: String,
+    /// Latest-frame pacing on top of the other values. Rules decide it; the
+    /// model is not asked, so a small model cannot switch it on by accident.
+    ultra_low_latency: bool,
 }
 
 #[derive(Serialize)]
@@ -266,6 +269,7 @@ pub async fn advise(
                     model: Some(config.model.clone()),
                     settings: {
                         let mut settings = near_rules(clamp(settings, &request), &rules);
+                        settings.ultra_low_latency = rules.ultra_low_latency;
                         // The model only sees the server speed test, which
                         // undercounts a Direct link.
                         if known_direct(&request) {
@@ -673,6 +677,19 @@ pub fn rule_settings(request: &AdviceRequest, vietnamese: bool) -> (Settings, Ve
     if let Some(Learned::Limited { settled }) = learned {
         bitrate = bitrate.min(mbps(settled * 1.1));
     }
+    // Responsive on a peer-to-peer route also shows the newest frame first.
+    // A relay adds jitter, where dropping late frames would look choppy.
+    let ultra_low_latency = goal == Goal::Responsive && !relay;
+    if ultra_low_latency {
+        // Second, right after the goal, so the three kept reasons mention it.
+        reasons.insert(
+            reasons.len().min(1),
+            say(
+            "Bật Độ trễ cực thấp: luôn hiện khung hình mới nhất, bỏ khung đến muộn.",
+            "Ultra low latency is on: the newest frame is always shown and late ones are skipped.",
+            ),
+        );
+    }
     reasons.truncate(3);
     let settings = Settings {
         resolution: resolution.into(),
@@ -680,6 +697,7 @@ pub fn rule_settings(request: &AdviceRequest, vietnamese: bool) -> (Settings, Ve
         bitrate_mbps: bitrate,
         codec: codec.into(),
         network_mode: network_mode.into(),
+        ultra_low_latency,
     };
     (clamp(settings, request), reasons)
 }
@@ -829,6 +847,7 @@ pub fn parse_answer(content: &str) -> Result<(Settings, Vec<String>), &'static s
             bitrate_mbps: number("bitrateMbps")?,
             codec: text("codec")?,
             network_mode: text("networkMode")?,
+            ultra_low_latency: false,
         },
         reasons,
     ))
@@ -908,6 +927,21 @@ mod tests {
         assert_eq!(pick("smooth", 20), tuple("auto", 60, 24, "hevc"));
         assert_eq!(pick("sharp", 20), tuple("1080p", 60, 39, "hevc"));
         assert_eq!(pick("responsive", 20), tuple("720p", 60, 21, "h264"));
+    }
+
+    #[test]
+    fn only_a_responsive_goal_off_the_relay_suggests_ultra_low_latency() {
+        let pick = |goal: &str, path: &str| {
+            let mut request = request(path, 20, true);
+            request.goal = Some(goal.into());
+            rule_settings(&request, false).0.ultra_low_latency
+        };
+        assert!(pick("responsive", "direct"));
+        assert!(pick("responsive", "unknown"));
+        assert!(!pick("responsive", "relay"));
+        assert!(!pick("balanced", "direct"));
+        assert!(!pick("max", "direct"));
+        assert!(!parse_answer(r#"{"resolution":"auto","fps":60,"bitrateMbps":20,"codec":"h264","networkMode":"auto","ultraLowLatency":true,"reasons":[]}"#).unwrap().0.ultra_low_latency);
     }
 
     fn past(budget: f64, ceiling: f64, rtt: f64) -> PastSession {
@@ -1049,6 +1083,7 @@ mod tests {
             bitrate_mbps: 500,
             codec: "hevc".into(),
             network_mode: "direct".into(),
+            ultra_low_latency: false,
         };
         let settings = clamp(wild, &request);
         assert_eq!(settings.resolution, "1080p");
@@ -1061,6 +1096,7 @@ mod tests {
             bitrate_mbps: 0,
             codec: "av1".into(),
             network_mode: "tailscale".into(),
+            ultra_low_latency: false,
         };
         let settings = clamp(unknown, &request);
         assert_eq!(
@@ -1083,6 +1119,7 @@ mod tests {
             bitrate_mbps: 30,
             codec: "hevc".into(),
             network_mode: "auto".into(),
+            ultra_low_latency: false,
         };
         let low = Settings {
             bitrate_mbps: 3,

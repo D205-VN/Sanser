@@ -311,7 +311,9 @@ fn unhex(text: &str) -> Option<Vec<u8>> {
         _ => None,
     };
     text.as_bytes()
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|pair| Some((nibble(pair[0])? << 4) | nibble(pair[1])?))
         .collect()
 }
@@ -919,7 +921,7 @@ mod tests {
         assert_eq!(snapshot.events.len(), 1);
         assert_eq!(snapshot.events[0].from, "a");
         assert_eq!(snapshot.events[0].text.as_deref(), Some("hi <b>there</b>"));
-        assert!(hub.snapshot(snapshot.cursor).events.is_empty());
+        assert_eq!(hub.snapshot(snapshot.cursor).events, Vec::<Event>::new());
     }
 
     #[test]
@@ -944,7 +946,7 @@ mod tests {
         // An unknown or not-yet-capable sender is ignored too.
         hub.observe_message("z", &encoded(&chat("hello")));
         assert_eq!(commands.try_iter().count(), 0);
-        assert!(hub.snapshot(0).events.is_empty());
+        assert_eq!(hub.snapshot(0).events, Vec::<Event>::new());
         assert!(hub.snapshot(0).annotations, "viewer changed host policy");
     }
 

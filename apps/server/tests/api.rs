@@ -1423,7 +1423,7 @@ async fn devices_and_session_state_machine_enforce_ownership() {
         .request(
             Method::POST,
             &stream_url,
-            Some(json!({"deviceId":requester_id,"qualityProfile":"custom","requestedStream":{"resolution":"720p","fps":30,"bitrateMbps":9}})),
+            Some(json!({"deviceId":requester_id,"qualityProfile":"custom","ultraLowLatency":true,"requestedStream":{"resolution":"720p","fps":30,"bitrateMbps":9}})),
             Some(access),
         )
         .await;
@@ -1438,6 +1438,9 @@ async fn devices_and_session_state_machine_enforce_ownership() {
         .await;
     assert_eq!(host_queue.1["items"][0]["qualityProfile"], "custom");
     assert_eq!(host_queue.1["items"][0]["requestedCodec"], "auto");
+    // Ultra low latency travels with a lower Custom bitrate.
+    assert_eq!(host_queue.1["items"][0]["ultraLowLatency"], true);
+    assert!(changed.1.get("ultraLowLatency").is_none());
     assert_eq!(
         host_queue.1["items"][0]["requestedStream"],
         json!({"resolution":"720p","fps":30,"bitrateMbps":9})

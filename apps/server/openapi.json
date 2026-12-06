@@ -6273,6 +6273,10 @@
       "required": [
        "name"
       ]
+     },
+     "ultraLowLatency": {
+      "type": "boolean",
+      "description": "Ultra low latency pacing for any quality profile. The competitive profile implies it."
      }
     },
     "additionalProperties": false
@@ -6551,6 +6555,10 @@
      },
      "requestedStream": {
       "$ref": "#/components/schemas/RequestedStream"
+     },
+     "ultraLowLatency": {
+      "type": "boolean",
+      "description": "Ultra low latency pacing for any quality profile. The competitive profile implies it."
      }
     },
     "additionalProperties": false,
@@ -7488,6 +7496,10 @@
      },
      "requestedStream": {
       "$ref": "#/components/schemas/RequestedStream"
+     },
+     "ultraLowLatency": {
+      "type": "boolean",
+      "description": "Ultra low latency pacing for any quality profile. The competitive profile implies it."
      }
     },
     "required": [

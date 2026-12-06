@@ -363,7 +363,9 @@ fn decode_hex(value: &str) -> Option<Vec<u8>> {
     };
     value
         .as_bytes()
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|p| Some((nibble(p[0])? << 4) | nibble(p[1])?))
         .collect()
 }

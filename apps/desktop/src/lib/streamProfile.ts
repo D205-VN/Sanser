@@ -42,10 +42,16 @@ export function resolveStreamSize(resolution: Preferences['stream']['resolution'
   }
 }
 
+/** Ultra Low Latency is a profile and also a switch that works with any profile. */
+export function usesUltraLowLatency(profile: QualityProfile, requested?: boolean): boolean {
+  return profile === 'competitive' || requested === true;
+}
+
 export interface SessionStreamChange {
   qualityProfile: QualityProfile;
   requestedCodec: Preferences['stream']['codec'];
   requestedStream?: RequestedStream;
+  ultraLowLatency: boolean;
 }
 
 /**
@@ -55,15 +61,17 @@ export interface SessionStreamChange {
  */
 export function sessionStreamChange(
   stream: Preferences['stream'],
-  session: { qualityProfile: QualityProfile; requestedCodec: Preferences['stream']['codec']; requestedStream?: RequestedStream }
+  session: { qualityProfile: QualityProfile; requestedCodec: Preferences['stream']['codec']; requestedStream?: RequestedStream; ultraLowLatency?: boolean }
 ): SessionStreamChange | null {
   const requestedStream = requestedStreamOf(stream);
+  const ultraLowLatency = stream.ultraLowLatency;
   const same = stream.profile === session.qualityProfile && stream.codec === session.requestedCodec &&
+    ultraLowLatency === (session.ultraLowLatency === true) &&
     (stream.profile !== 'custom' || (
       session.requestedStream?.resolution === requestedStream?.resolution &&
       session.requestedStream?.fps === requestedStream?.fps &&
       session.requestedStream?.bitrateMbps === requestedStream?.bitrateMbps
     ));
   if (same) return null;
-  return { qualityProfile: stream.profile, requestedCodec: stream.codec, ...(requestedStream ? { requestedStream } : {}) };
+  return { qualityProfile: stream.profile, requestedCodec: stream.codec, ...(requestedStream ? { requestedStream } : {}), ultraLowLatency };
 }

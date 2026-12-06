@@ -17,7 +17,8 @@ export const DEFAULT_PREFERENCES: Preferences = {
     codec: 'auto',
     resolution: 'auto',
     fps: 60,
-    bitrateMbps: 20
+    bitrateMbps: 20,
+    ultraLowLatency: false
   },
   host: {
     autoOnline: false,
@@ -148,7 +149,8 @@ export function migratePreferences(
           ? stream.resolution
           : 'auto',
       fps: fpsValue === 30 || fpsValue === 90 || fpsValue === 120 ? fpsValue : 60,
-      bitrateMbps: pickNumber(stream.bitrateMbps ?? stream.bitrate, DEFAULT_PREFERENCES.stream.bitrateMbps, 1, 200)
+      bitrateMbps: pickNumber(stream.bitrateMbps ?? stream.bitrate, DEFAULT_PREFERENCES.stream.bitrateMbps, 1, 200),
+      ultraLowLatency: pickBoolean(stream.ultraLowLatency, DEFAULT_PREFERENCES.stream.ultraLowLatency)
     },
     host: {
       autoOnline: pickBoolean(host.autoOnline, DEFAULT_PREFERENCES.host.autoOnline),

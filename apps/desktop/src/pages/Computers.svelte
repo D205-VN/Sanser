@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { t, tk } from '../lib/i18n';
+  import { t, tk, intlLocale } from '../lib/i18n';
   import { canWake, wakeDevice } from '../lib/wakeOnLan';
   import { groupComputers, isOlderRegistration, type Computer } from '../lib/computers';
   import { nativeCompatibilityReason } from '../lib/nativeCompatibility';
@@ -23,6 +23,7 @@
   let devices = $state<Device[]>([]);
   let query = $state('');
   let filter = $state<'all' | 'online' | 'offline' | 'pinned'>('all');
+  const filterLabels = { all: tk('All computers'), online: tk('Online'), offline: tk('Offline'), pinned: tk('Pinned') };
   let actionId = $state<string | null>(null);
   let lastUpdated = $state<Date | null>(null);
   let mounted = false;
@@ -44,7 +45,7 @@
     if (!value) return $t('Not reported');
     const date = new Date(value);
     if (!Number.isFinite(date.getTime())) return $t('Not reported');
-    return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+    return date.toLocaleDateString($intlLocale, { month: 'short', day: 'numeric' });
   }
   function availabilityLabel(device: Device, blockReason: string | null): string {
     if (!device.online) return device.lastSeenAt ? $t('Last seen {time}', { time: lastSeenLabel(device.lastSeenAt) }) : $t('Waiting for this computer to come online');
@@ -114,7 +115,8 @@
         $preferences.stream.profile,
         $preferences.stream.codec,
         'control',
-        requestedStreamOf($preferences.stream)
+        requestedStreamOf($preferences.stream),
+        $preferences.stream.ultraLowLatency
       );
       if (!mounted || client !== session.client()) {
         await client.disconnectSession(created.id).catch(() => undefined);
@@ -301,7 +303,7 @@
     <label class="search-box"><Icon name="search" /><input type="search" bind:value={query} placeholder={$t('Search computers')} aria-label={$t('Search computers')} /></label>
     <div class="filter-tabs" role="group" aria-label={$t('Computer status')}>
       {#each ['all', 'online', 'offline', 'pinned'] as option}
-        <button class:active={filter === option} aria-pressed={filter === option} onclick={() => (filter = option as typeof filter)}>{option === 'all' ? $t('All computers') : option.charAt(0).toUpperCase() + option.slice(1)}<span class="filter-count">{option === 'all' ? remoteDevices.length : option === 'online' ? onlineCount : option === 'pinned' ? pinnedCount : remoteDevices.length - onlineCount}</span></button>
+        <button class:active={filter === option} aria-pressed={filter === option} onclick={() => (filter = option as typeof filter)}>{$t(filterLabels[option as keyof typeof filterLabels])}<span class="filter-count">{option === 'all' ? remoteDevices.length : option === 'online' ? onlineCount : option === 'pinned' ? pinnedCount : remoteDevices.length - onlineCount}</span></button>
       {/each}
     </div>
     <div class="layout-switch" role="group" aria-label={$t('Computer layout')}><button class:active={layout === 'grid'} aria-pressed={layout === 'grid'} aria-label={$t('Card view')} onclick={() => layout = 'grid'}><Icon name="grid" /></button><button class:active={layout === 'list'} aria-pressed={layout === 'list'} aria-label={$t('List view')} onclick={() => layout = 'list'}><Icon name="list" /></button></div>
@@ -368,5 +370,5 @@
       <p>{$t('These entries were saved by earlier versions. They cannot be identified reliably until those computers reconnect. Use Rename or Remove computer to organize them.')}</p>
     </details>
   {/if}
-  <footer class="workspace-footer"><span role="status">{lastUpdated ? `Updated ${lastUpdated.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : $t('Waiting for server')}</span></footer>
+  <footer class="workspace-footer"><span role="status">{lastUpdated ? $t('Updated {time}', { time: lastUpdated.toLocaleTimeString($intlLocale, { hour: '2-digit', minute: '2-digit' }) }) : $t('Waiting for server')}</span></footer>
 </section>

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
-  import { t, tk } from '../lib/i18n';
+  import { t, tk, intlLocale } from '../lib/i18n';
   import { EXAM_APP_PRESETS, type ExamApp, type ExamMember, type ExamRoom, type ExamRoomDetail, type ExamViolation } from '../lib/exam';
   import { listRunningApps } from '../lib/platform';
   import { session } from '../stores/session';
@@ -222,7 +222,7 @@
     if (violation.kind === 'disconnected') return $t('Lost connection for {seconds} s', { seconds: violation.detail });
     return `${$t(kinds[violation.kind] ?? violation.kind)}${violation.detail ? ` · ${violation.detail}` : ''}`;
   }
-  const time = (unix: number) => new Date(unix * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  const time = (unix: number) => new Date(unix * 1000).toLocaleTimeString($intlLocale, { hour: '2-digit', minute: '2-digit', second: '2-digit' });
   function statusLabel(member: ExamMember): string {
     if (!member.online) return $t('Disconnected');
     return member.state === 'paused' ? $t('Paused') : $t('Taking the exam');

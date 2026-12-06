@@ -222,6 +222,7 @@ function normalizeConnectionSession(raw: RawSession): ConnectionSession {
     qualityProfile: raw.qualityProfile ?? 'auto',
     requestedCodec:
       raw.requestedCodec === 'h264' || raw.requestedCodec === 'hevc' ? raw.requestedCodec : 'auto',
+    ...(raw.ultraLowLatency === true ? { ultraLowLatency: true } : {}),
     createdAt: dateString(raw.createdAt) ?? new Date().toISOString(),
     updatedAt: dateString(raw.updatedAt) ?? undefined,
     requesterReadyAt: dateString(raw.requesterReadyAt) ?? undefined,
@@ -420,12 +421,14 @@ export class ApiClient {
     qualityProfile: QualityProfile,
     requestedCodec: 'auto' | 'h264' | 'hevc',
     accessMode: 'control' | 'view-only' = 'control',
-    requestedStream?: RequestedStream
+    requestedStream?: RequestedStream,
+    ultraLowLatency = false
   ): Promise<ConnectionSession> {
     const response = await this.request<RawSession>('/api/v2/sessions', {
       method: 'POST',
       body: { hostDeviceId, requesterDeviceId, networkMode, qualityProfile, requestedCodec,
         ...(accessMode === 'view-only' ? { accessMode } : {}),
+        ...(ultraLowLatency ? { ultraLowLatency } : {}),
         // Only Custom carries values; the server ignores them otherwise.
         ...(qualityProfile === 'custom' && requestedStream ? { requestedStream } : {}) }
     });

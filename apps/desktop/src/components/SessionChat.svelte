@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { locale, t } from '../lib/i18n';
+  import { locale, t, intlLocale } from '../lib/i18n';
   import { onMount, untrack } from 'svelte';
   import Icon from './Icon.svelte';
   import { createCollab, type ChatMessage } from '../stores/collab';
@@ -85,7 +85,7 @@
     return item.name || $t('Viewer');
   }
   function time(at: number): string {
-    return new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    return new Date(at).toLocaleTimeString($intlLocale, { hour: '2-digit', minute: '2-digit' });
   }
   async function send(): Promise<void> {
     if (composing || !validChat(draft) || !ready) return;

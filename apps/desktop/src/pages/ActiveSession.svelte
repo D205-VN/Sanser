@@ -12,7 +12,7 @@
   import SessionRecording from '../components/SessionRecording.svelte';
   import StatusPill from '../components/StatusPill.svelte';
   import { engineStatus, launchEngine, startRelay, stopEngine, stopRelay, routeRecoveryPlan, type RouteRecoveryEvidence } from '../lib/platform';
-  import { resolveStreamProfile, resolveStreamSize, sessionStreamChange } from '../lib/streamProfile';
+  import { resolveStreamProfile, resolveStreamSize, sessionStreamChange, usesUltraLowLatency } from '../lib/streamProfile';
   import { ApiError } from '../lib/api';
   import { coordinateP2pConnection, directCheckFailure, releaseP2pConnection } from '../lib/p2pSignaling';
   import type { ConnectionSession, Page, RuntimeStatus } from '../lib/types';
@@ -155,7 +155,7 @@
         ? prepareViewerAudio(target.id, !!target.sharingId && !$preferences.host.audioEnabled) : false;
       if (target.wireProtocol !== 'snv2' || !audioEnabled) forgetViewerAudio(target.id);
       await launchEngine({
-        ultraLowLatency: stream.profile === 'competitive',
+        ultraLowLatency: usesUltraLowLatency(stream.profile, target.ultraLowLatency),
         directCheck,
         kind: 'client',
         wireProtocol: target.wireProtocol,
@@ -449,8 +449,10 @@
     if (!api || !deviceId || applyingStream || disconnecting || recoveryInFlight || $connection.busy || $connection.session?.id !== target.id) return;
     applyingStream = true;
     try {
-      await api.updateSessionStream(target.id, deviceId, change);
-      diagnostics.add({ level: 'info', category: 'session', message: 'Applying the new quality; the remote window will reopen', details: { profile: change.qualityProfile, codec: change.requestedCodec, ...(change.requestedStream ?? {}) } });
+      const saved = await api.updateSessionStream(target.id, deviceId, change);
+      // An older server drops fields it does not know; reconnecting again would not help.
+      if (sessionStreamChange($preferences.stream, saved)) { failedStreamKey = key; return; }
+      diagnostics.add({ level: 'info', category: 'session', message: 'Applying the new quality; the remote window will reopen', details: { profile: change.qualityProfile, codec: change.requestedCodec, ultraLowLatency: change.ultraLowLatency, ...(change.requestedStream ?? {}) } });
       if (get(connection).session?.id !== target.id) return;
       if (!(await recoverRoute(target, null, true))) await connection.refresh(api);
     } catch (error) {

@@ -30,6 +30,9 @@ export function translateFor(locale: Locale, text: string, vars?: TranslateVars)
 
 export const locale = derived([preferences, override], ([$preferences, $override]) => $override ?? $preferences.locale);
 
+/** The language tag for dates and numbers: follows the app language, not macOS. */
+export const intlLocale = derived(locale, ($locale) => ($locale === 'vi' ? 'vi-VN' : 'en-US'));
+
 export const t = derived(locale, ($locale): Translate => (text, vars) => translateFor($locale, text, vars));
 
 /** Non-reactive translation for code outside components (stores, error messages). */

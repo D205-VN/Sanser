@@ -263,6 +263,7 @@ const FIELDS: &[&str] = &[
     "hostControlWorkMs",
     "macReceiveQueueMs",
     "deliveredMbps",
+    "currentMbps",
     "estimatedDeliveryMbps",
     "gpuInput",
     "avgRenderAgeMs",

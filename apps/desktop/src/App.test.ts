@@ -80,7 +80,7 @@ it('keeps session monitoring mounted while navigating every workspace page', asy
   expect(container.querySelector('.persistent-session')).toBe(persistent);
   await fireEvent.click(screen.getByRole('button', { name: 'Hide connection details' }));
   expect(screen.queryByRole('heading', { name: 'Connection details' })).not.toBeInTheDocument();
-  for (const page of ['Host', 'About', 'Computers']) {
+  for (const page of ['Share this computer', 'About', 'Computers']) {
     await fireEvent.click(within(screen.getByRole('navigation', { name: 'Main navigation' })).getByRole('button', { name: page }));
     expect(container.querySelector('.persistent-session')).toBe(persistent);
   }

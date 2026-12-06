@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { t } from '../lib/i18n';
+  import { t, intlLocale } from '../lib/i18n';
   import StatusPill from './StatusPill.svelte';
   import type { LoginSession } from '../lib/types';
 
@@ -22,7 +22,7 @@
   function lastUsed(value: string): string {
     const date = new Date(value);
     return Number.isNaN(date.valueOf()) ? $t('Last use unavailable') :
-      $t('Last used {date}', { date: date.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) });
+      $t('Last used {date}', { date: date.toLocaleString($intlLocale, { dateStyle: 'medium', timeStyle: 'short' }) });
   }
 </script>
 

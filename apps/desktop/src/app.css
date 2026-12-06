@@ -268,7 +268,7 @@ button:disabled, input:disabled, select:disabled { cursor: not-allowed; opacity:
 .search-box input { min-width: 0; flex: 1; border: 0; outline: 0; color: var(--text); background: transparent; }
 .search-box input::placeholder { color: var(--muted-2); }
 .filter-tabs { display: flex; align-items: center; gap: 3px; padding: 3px; border: 1px solid var(--border); border-radius: 10px; background: rgba(12, 16, 24, 0.9); }
-.filter-tabs button { height: 31px; padding: 0 11px; border: 0; border-radius: 7px; color: var(--muted); background: none; font-size: 13px; font-weight: 620; text-transform: capitalize; cursor: pointer; }
+.filter-tabs button { height: 31px; padding: 0 11px; border: 0; border-radius: 7px; color: var(--muted); background: none; font-size: 13px; font-weight: 620; cursor: pointer; }
 .filter-tabs button:hover { color: var(--text-soft); }
 .filter-tabs button.active { color: white; background: var(--surface-active); box-shadow: 0 1px 0 rgba(255, 255, 255, 0.05) inset; }
 .computer-grid { margin-top: 17px; }

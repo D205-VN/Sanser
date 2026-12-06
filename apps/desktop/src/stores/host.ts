@@ -4,7 +4,7 @@ import { deviceIdentity } from '../lib/deviceIdentity';
 import { ApiError } from '../lib/api';
 import { engineStatus, getLocalRouteAddress, launchEngine, startRelay, stopEngine, stopRelay } from '../lib/platform';
 import { coordinateP2pConnection, directCheckFailure } from '../lib/p2pSignaling';
-import { resolveRequestStream, resolveStreamSize } from '../lib/streamProfile';
+import { resolveRequestStream, resolveStreamSize, usesUltraLowLatency } from '../lib/streamProfile';
 import { trustedPendingSession } from '../lib/trustedDevice';
 import { syncWakeOnLan } from '../lib/wakeOnLan';
 import { PROTOCOL_VERSION, SANSER_VERSION, type ConnectionSession, type RuntimeStatus } from '../lib/types';
@@ -197,7 +197,7 @@ export function createHostStore(): HostStore {
         return;
       }
       await launchEngine({
-        ultraLowLatency: stream.profile === 'competitive',
+        ultraLowLatency: usesUltraLowLatency(stream.profile, request.ultraLowLatency),
         directCheck,
         kind: 'host',
         wireProtocol: credentials.wireProtocol,

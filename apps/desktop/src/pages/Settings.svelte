@@ -233,6 +233,7 @@
               <button class="profile-option" class:active={$preferences.stream.profile === profile[0]} onclick={() => saveStream({ profile: profile[0] as QualityProfile })}><strong>{profile[1]}</strong><span>{profile[2]}</span></button>
             {/each}
           </div>
+          <Toggle checked={$preferences.stream.ultraLowLatency || $preferences.stream.profile === 'competitive'} disabled={$preferences.stream.profile === 'competitive'} label={$t('Ultra low latency with any quality')} description={$preferences.stream.profile === 'competitive' ? $t('Always on with Ultra Low Latency.') : $t('Show the newest frame first and recover quickly. Combine it with a lower bitrate on slow networks.')} onchange={(value) => saveRoot({ stream: { ...$preferences.stream, ultraLowLatency: value } })} />
         </article>
         <StreamAdvisor {runtime} />
       {:else if active === 'video'}

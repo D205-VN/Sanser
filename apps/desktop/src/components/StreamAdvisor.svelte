@@ -131,6 +131,7 @@
       <div><span>{$t('Bitrate')}</span><strong>{advice.settings.bitrateMbps} Mb/s</strong></div>
       <div><span>{$t('Codec')}</span><strong>{codecLabel(advice.settings.codec)}</strong></div>
       <div><span>{$t('Network')}</span><strong>{routeLabel(advice.settings.networkMode)}</strong></div>
+      {#if advice.settings.ultraLowLatency}<div><span>{$t('Latency')}</span><strong>{$t('Ultra Low Latency')}</strong></div>{/if}
     </div>
     {#if live}
       <p class="measured">

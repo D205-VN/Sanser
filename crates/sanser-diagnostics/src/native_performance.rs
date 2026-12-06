@@ -279,13 +279,13 @@ mod tests {
         assert_eq!(p.findings(2000, 60), vec!["voice-playout-underflow"]);
         assert_eq!(p.metrics["voiceWorkerGap"].latest_ms, 12.0);
         assert!(!p.metrics.contains_key("controlAppRtt"));
-        assert!(p.findings(7001, 60).is_empty());
+        assert_eq!(p.findings(7001, 60), [] as [&str; 0]);
         p.observe(
             "SNVOICE_HEALTH",
             &values(&[("voiceHealthEpoch", 2.0), ("voicePcmUnderflows", 30.0)]),
             8000,
         );
-        assert!(p.findings(8000, 60).is_empty());
+        assert_eq!(p.findings(8000, 60), [] as [&str; 0]);
     }
     #[test]
     fn bounded_percentiles_reject_invalid_stale_and_private_fields() {

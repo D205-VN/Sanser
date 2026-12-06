@@ -47,6 +47,8 @@ export interface StreamAdvice {
     bitrateMbps: number;
     codec: VideoCodec;
     networkMode: NetworkMode;
+    /** Older servers leave it out. */
+    ultraLowLatency?: boolean;
   };
   reasons: string[];
 }
@@ -117,7 +119,8 @@ export function hostProfile(device: Device, measured?: HostMeasurement): Machine
 /** The settings as they are saved: a custom profile with these values. */
 export function adviceToPreferences(preferences: Preferences, advice: StreamAdvice): Preferences {
   const { resolution, fps, bitrateMbps, codec, networkMode } = advice.settings;
-  return { ...preferences, networkMode, stream: { ...preferences.stream, profile: 'custom', resolution, fps, bitrateMbps, codec } };
+  const ultraLowLatency = advice.settings.ultraLowLatency ?? preferences.stream.ultraLowLatency;
+  return { ...preferences, networkMode, stream: { ...preferences.stream, profile: 'custom', resolution, fps, bitrateMbps, codec, ultraLowLatency } };
 }
 
 /**

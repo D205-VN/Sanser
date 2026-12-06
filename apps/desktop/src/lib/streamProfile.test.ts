@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_PREFERENCES } from '../stores/preferences';
-import { requestedStreamOf, resolveRequestStream, resolveStreamProfile, resolveStreamSize, sessionStreamChange } from './streamProfile';
+import { requestedStreamOf, resolveRequestStream, resolveStreamProfile, resolveStreamSize, sessionStreamChange, usesUltraLowLatency } from './streamProfile';
 import { normalizeRequestedStream } from './api';
 
 describe('stream profiles', () => {
@@ -55,14 +55,24 @@ describe('sessionStreamChange', () => {
 
   it('asks for a preset picked while connected', () => {
     expect(sessionStreamChange({ ...base, profile: 'quality', codec: 'auto' }, { qualityProfile: 'custom', requestedCodec: 'auto', requestedStream: { resolution: '720p', fps: 30, bitrateMbps: 9 } }))
-      .toEqual({ qualityProfile: 'quality', requestedCodec: 'auto' });
+      .toEqual({ qualityProfile: 'quality', requestedCodec: 'auto', ultraLowLatency: false });
   });
 
   it('carries new Custom values and codec changes', () => {
     const custom = { ...base, profile: 'custom' as const, codec: 'h264' as const, resolution: '1080p' as const, fps: 60 as const, bitrateMbps: 15 };
     expect(sessionStreamChange(custom, { qualityProfile: 'custom', requestedCodec: 'h264', requestedStream: { resolution: '1080p', fps: 60, bitrateMbps: 9 } }))
-      .toEqual({ qualityProfile: 'custom', requestedCodec: 'h264', requestedStream: { resolution: '1080p', fps: 60, bitrateMbps: 15 } });
+      .toEqual({ qualityProfile: 'custom', requestedCodec: 'h264', requestedStream: { resolution: '1080p', fps: 60, bitrateMbps: 15 }, ultraLowLatency: false });
     expect(sessionStreamChange({ ...base, profile: 'balanced', codec: 'hevc' }, { qualityProfile: 'balanced', requestedCodec: 'h264' }))
-      .toEqual({ qualityProfile: 'balanced', requestedCodec: 'hevc' });
+      .toEqual({ qualityProfile: 'balanced', requestedCodec: 'hevc', ultraLowLatency: false });
+  });
+
+  it('treats ultra low latency as its own switch that works with a lower Custom bitrate', () => {
+    const slow = { ...base, profile: 'custom' as const, resolution: '720p' as const, fps: 30 as const, bitrateMbps: 6, ultraLowLatency: true };
+    const running = { qualityProfile: 'custom' as const, requestedCodec: 'auto' as const, requestedStream: { resolution: '720p' as const, fps: 30 as const, bitrateMbps: 6 } };
+    expect(sessionStreamChange(slow, running)).toEqual({ ...running, ultraLowLatency: true });
+    expect(sessionStreamChange(slow, { ...running, ultraLowLatency: true })).toBeNull();
+    expect(usesUltraLowLatency('custom', true)).toBe(true);
+    expect(usesUltraLowLatency('balanced', undefined)).toBe(false);
+    expect(usesUltraLowLatency('competitive', false)).toBe(true);
   });
 });

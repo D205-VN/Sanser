@@ -186,8 +186,7 @@ async fn follow(app: AppHandle, id: Uuid, scope: Scope) {
             .state::<OverlayState>()
             .0
             .lock()
-            .ok()
-            .is_some_and(|value| value.as_ref().is_some_and(|overlay| overlay.id == id));
+            .is_ok_and(|value| value.as_ref().is_some_and(|overlay| overlay.id == id));
         let engines = app.state::<EngineManager>();
         let live = engines
             .collab_snapshot(scope.kind, scope.session_id, u64::MAX)
