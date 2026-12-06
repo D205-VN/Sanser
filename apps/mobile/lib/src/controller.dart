@@ -366,7 +366,7 @@ class MobileController extends ChangeNotifier {
         resetCode = null;
         error = 'Mã đã hết hạn. Hãy xin mã đặt lại mới.';
       } else if (failure.status == 422 &&
-          failure.message.contains('password')) {
+          (failure.serverMessage ?? failure.message).contains('password')) {
         error = 'Mật khẩu cần 10–128 ký tự, có chữ hoa, chữ thường và số.';
       } else if (failure.status == 422) {
         resetCode = null;

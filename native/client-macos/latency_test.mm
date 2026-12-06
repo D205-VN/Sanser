@@ -582,6 +582,28 @@ int main(int argc,char** argv) {
       CVPixelBufferRelease(pixels);
 
       gLatencyPolicy.ultra = false;
+      requireLatency(gLatencyPolicy.presentAt(10000, 1000000, 0, 33000) == 43000, "balanced never holds past its jitter budget");
+      requireLatency(gLatencyPolicy.presentAt(10000, 20000, 0, 33000) == 20000, "balanced keeps an on-time timeline");
+      {
+        CVPixelBufferRef image=nullptr;
+        requireLatency(CVPixelBufferCreate(nullptr,32,32,kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+          nullptr,&image)==kCVReturnSuccess,"allocate balanced pacing image");
+        SanserVideoRenderer* paced=[[SanserVideoRenderer alloc] initForQueueTest];
+        DecodedVideoFrameMetadata frame;
+        frame.durationMicros=16667;
+        frame.sequence=1; frame.timestampMicros=1000000; frame.decodeSubmittedAtMicros=1;
+        [paced submitPixelBuffer:image metadata:&frame];
+        // An idle desktop: the sender clock moved a second, the frame arrives now.
+        frame.sequence=2; frame.timestampMicros=2000000; frame.decodeSubmittedAtMicros=2;
+        [paced submitPixelBuffer:image metadata:&frame];
+        requireLatency([paced testNewestHoldMicros] <= 60000,
+          "balanced pacing must not hold an on-time frame for the sender's idle gap");
+        frame.sequence=3; frame.timestampMicros=2016667; frame.decodeSubmittedAtMicros=3;
+        [paced submitPixelBuffer:image metadata:&frame];
+        requireLatency([paced testNewestHoldMicros] <= 60000,
+          "the following frame keeps the corrected timeline");
+        CVPixelBufferRelease(image);
+      }
       UdpVideoPacketJitterBuffer balanced;
       balanced.push(testPacket(1), 1, false, start); balanced.popReady(packet, start);
       balanced.push(testPacket(3), 1, false, start);

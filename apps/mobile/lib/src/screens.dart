@@ -1637,14 +1637,14 @@ class _RemoteSessionState extends State<RemoteSession>
           Text(
             !streamReady
                 ? 'Đang chọn đường truyền…'
-                : '${c.networkLabel.isEmpty ? '' : '${c.networkLabel} · '}${c.selectedTransport == 'direct' ? 'Direct UDP' : 'Relay'} • ${c.telemetry['rttMs'] is num ? '${(c.telemetry['rttMs'] as num).toStringAsFixed(1)} ms' : 'Đang đo RTT'}',
+                : '${c.networkLabel.isEmpty ? '' : '${c.networkLabel} · '}${routeLabel(c.selectedTransport)} • ${c.telemetry['rttMs'] is num ? 'Độ trễ ${(c.telemetry['rttMs'] as num).toStringAsFixed(1)} ms' : 'Đang đo độ trễ'}',
             style: const TextStyle(color: SanserTokens.textSoft, fontSize: 12),
           ),
           if (c.telemetry['videoFps'] is num)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 8),
               child: Text(
-                'Nhận ${(c.telemetry['videoFps'] as num).toStringAsFixed(0)} fps${c.telemetry['displayFps'] is num ? ' · Hiển thị ${(c.telemetry['displayFps'] as num).toStringAsFixed(0)} fps' : ''} · NACK ${((c.telemetry['nackRequestsPerSecond'] as num?) ?? 0).toStringAsFixed(0)}/s · Bù âm ${((c.telemetry['audioConcealedPerSecond'] as num?) ?? 0).toStringAsFixed(0)} gói/s',
+                streamStatsLine(c.telemetry),
                 style: const TextStyle(fontSize: 12, color: SanserTokens.muted),
               ),
             ),
@@ -1862,7 +1862,7 @@ class _RemoteSessionState extends State<RemoteSession>
                     : Icons.touch_app_outlined,
                 title: viewOnly ? 'Chỉ xem' : 'Điều khiển',
                 statusLabel: c.phase == SessionPhase.streaming
-                    ? '${c.selectedTransport == 'direct' ? 'Direct UDP' : 'Relay'}${c.preferences.showLatency && c.telemetry['rttMs'] is num ? ' · ${(c.telemetry['rttMs'] as num).toStringAsFixed(0)} ms' : ''}'
+                    ? '${routeLabel(c.selectedTransport)}${c.preferences.showLatency && c.telemetry['rttMs'] is num ? ' · ${(c.telemetry['rttMs'] as num).toStringAsFixed(0)} ms' : ''}'
                     : c.recovering
                     ? 'Đang khôi phục kết nối…'
                     : 'Đang kết nối…',
@@ -1883,4 +1883,26 @@ class _RemoteSessionState extends State<RemoteSession>
       ),
     );
   }
+}
+
+/// The route in words a person reads: peer-to-peer or through the server.
+String routeLabel(String? transport) =>
+    transport == 'direct' ? 'Trực tiếp' : 'Relay';
+
+/// Frame rates, plus repairs only when the network actually needed them.
+String streamStatsLine(Map<String, dynamic> telemetry) {
+  String rate(Object? value) => (value as num).toStringAsFixed(0);
+  final parts = <String>['Nhận ${rate(telemetry['videoFps'])} khung/giây'];
+  if (telemetry['displayFps'] is num) {
+    parts.add('hiển thị ${rate(telemetry['displayFps'])} khung/giây');
+  }
+  final repairs = telemetry['nackRequestsPerSecond'];
+  if (repairs is num && repairs >= 1) {
+    parts.add('xin gửi lại ${rate(repairs)} lần/giây');
+  }
+  final concealed = telemetry['audioConcealedPerSecond'];
+  if (concealed is num && concealed >= 1) {
+    parts.add('âm thanh bị mất ${rate(concealed)} gói/giây');
+  }
+  return parts.join(' · ');
 }

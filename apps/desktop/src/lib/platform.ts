@@ -106,6 +106,12 @@ export async function secureDelete(key: string): Promise<void> {
   sessionStorage.removeItem(`sanser:${key}`);
 }
 
+/** Lets a release check confirm the built app starts; a no-op otherwise. */
+export async function reportStartup(ok: boolean, message?: string): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke('report_startup', { ok, message: message ?? null }).catch(() => undefined);
+}
+
 export async function launchEngine(request: LaunchEngineRequest): Promise<void> {
   if (!isTauriRuntime()) throw new Error('Native engine requires the Sanser desktop app');
   await invoke('launch_engine', { request });

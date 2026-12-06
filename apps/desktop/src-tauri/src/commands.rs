@@ -114,6 +114,24 @@ fn discover_local_route_address(server_url: &str) -> Result<Option<String>, Desk
     Ok(None)
 }
 
+/// Release check only. When the app runs with `SANSER_STARTUP_CHECK` set to a
+/// file path, the window reports whether start-up finished and the app quits,
+/// so CI can launch the built app (2.3.44 built fine but could not start).
+#[tauri::command]
+pub fn report_startup(app: AppHandle, ok: bool, message: Option<String>) {
+    let Some(path) = std::env::var_os("SANSER_STARTUP_CHECK") else {
+        return;
+    };
+    let text = if ok {
+        "ok\n".to_owned()
+    } else {
+        let detail: String = message.unwrap_or_default().chars().take(300).collect();
+        format!("failed: {detail}\n")
+    };
+    let _ = std::fs::write(path, text);
+    app.exit(i32::from(!ok));
+}
+
 #[tauri::command]
 pub fn get_runtime_status(
     app: AppHandle,

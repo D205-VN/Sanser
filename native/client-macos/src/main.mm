@@ -6932,6 +6932,7 @@ std::uint64_t videoPacingMaxLateMicros(std::uint64_t durationMicros) {
 - (instancetype)initForQueueTest;
 - (std::size_t)testQueueSize;
 - (std::uint64_t)testQueuedSequence;
+- (std::uint64_t)testNewestHoldMicros;
 - (void)testBlockGpuWithView:(MTKView*)view;
 - (void)testCompleteGpu;
 #endif
@@ -6990,6 +6991,11 @@ std::uint64_t videoPacingMaxLateMicros(std::uint64_t durationMicros) {
 }
 - (std::size_t)testQueueSize { return _frameQueue.size(); }
 - (std::uint64_t)testQueuedSequence { return _frameQueue.empty() ? 0 : _frameQueue.front().packetSequence; }
+- (std::uint64_t)testNewestHoldMicros {
+  if (_frameQueue.empty()) return 0;
+  const QueuedVideoFrame& newest = _frameQueue.back();
+  return newest.presentAtMicros > newest.queuedAtMicros ? newest.presentAtMicros - newest.queuedAtMicros : 0;
+}
 - (void)testBlockGpuWithView:(MTKView*)view {
   _renderView=view; _renderSlot=dispatch_semaphore_create(0); _drawScheduled=false;
 }
@@ -7153,7 +7159,15 @@ std::uint64_t videoPacingMaxLateMicros(std::uint64_t durationMicros) {
     frame.presentAtMicros = frame.queuedAtMicros + targetDelayMicros;
   }
 
-  frame.presentAtMicros = gLatencyPolicy.presentAt(frame.queuedAtMicros, frame.presentAtMicros, _adaptiveDelayMicros);
+  const std::uint64_t timelinePresentMicros = frame.presentAtMicros;
+  frame.presentAtMicros = gLatencyPolicy.presentAt(frame.queuedAtMicros, timelinePresentMicros, _adaptiveDelayMicros, targetDelayMicros);
+  if (!gLatencyPolicy.ultra && frame.presentAtMicros < timelinePresentMicros && frame.mediaTimestampMicros > 0) {
+    // The sender timeline ran ahead of arrivals; follow this frame from now on.
+    _pacingTimelineValid = true;
+    _pacingBaseMediaMicros = frame.mediaTimestampMicros;
+    _pacingBaseSteadyMicros = frame.presentAtMicros;
+    _pacingResets += 1;
+  }
   _lastTargetDelayMicros = targetDelayMicros;
 	  if (frame.mediaTimestampMicros > 0) _lastSubmittedMediaMicros = frame.mediaTimestampMicros;
 	  if (frame.packetSequence > 0) _lastSubmittedPacketSequence = frame.packetSequence;

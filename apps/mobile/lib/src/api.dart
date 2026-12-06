@@ -3,9 +3,10 @@ import 'dart:convert';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:uuid/uuid.dart';
+import 'server_errors.dart';
 
 typedef Json = Map<String, dynamic>;
-const mobileVersion = '2.3.35';
+const mobileVersion = '2.3.36';
 
 abstract interface class SecretStore {
   Future<String?> read(String key);
@@ -33,7 +34,16 @@ class ApiFailure implements Exception {
   /// The server's error code, such as `email_verification_required`.
   final String? code;
   final Json? error;
-  const ApiFailure(this.status, this.message, {this.code, this.error});
+
+  /// The server's own English text, for matching; [message] is for people.
+  final String? serverMessage;
+  const ApiFailure(
+    this.status,
+    this.message, {
+    this.code,
+    this.error,
+    this.serverMessage,
+  });
   @override
   String toString() => message;
 }
@@ -156,7 +166,7 @@ class SanserApi {
       registered = await register();
     } on ApiFailure catch (error) {
       if (error.status != 409 ||
-          error.message.trim().toLowerCase() !=
+          (error.serverMessage ?? error.message).trim().toLowerCase() !=
               'device id is already registered') {
         rethrow;
       }
@@ -468,11 +478,14 @@ class SanserApi {
       final code = raw is Map ? raw['code'] : null;
       throw ApiFailure(
         response.statusCode,
-        message is String
-            ? message
-            : 'Yêu cầu không thành công (${response.statusCode}).',
+        vietnameseServerError(
+          message is String ? message : '',
+          code is String ? code : null,
+          response.statusCode,
+        ),
         code: code is String ? code : null,
         error: raw is Map<String, dynamic> ? raw : null,
+        serverMessage: message is String ? message : null,
       );
     }
     if (decoded is List) return {'items': decoded};

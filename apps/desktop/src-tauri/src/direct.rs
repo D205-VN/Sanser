@@ -113,7 +113,7 @@ impl Prepared {
                     // bounded numeric path metrics, never probe keys or tokens.
                     if let Some(sender)=&metrics {
                         let active=snapshot.paths.iter().find(|path|path.endpoint==snapshot.active_endpoint);
-                        let line=format!("DIRECT_PATH_HEALTH pathCount={} pathSwitches={} pathSendDrops={} pathRttMs={} pathLossPercent={}",snapshot.paths.len(),snapshot.switches,snapshot.local_send_drops,active.and_then(|p|p.median_ms).unwrap_or(-1.0),active.map_or(100.0,|p|p.loss_percent));
+                        let line=path_health_line(snapshot.paths.len(),snapshot.switches,snapshot.local_send_drops,active.map(|p|(p.median_ms,p.loss_percent)));
                         if let Some(sample)=crate::connection_report::parse_sample(line.as_bytes()) { let _=sender.try_send(sample); }
                         if let Some(sample)=router_sample(snapshot.router) {let _=sender.try_send(sample);}
                     }
@@ -219,5 +219,44 @@ mod tests {
                 "a local Direct router is not an Internet relay"
             );
         }
+    }
+}
+
+/// Numeric path metrics for the connection report. Before the active path
+/// has answered there is nothing to measure: report no loss figure rather
+/// than 100%, which read as a dead route in reviews of healthy sessions.
+fn path_health_line(
+    count: usize,
+    switches: u64,
+    send_drops: u64,
+    active: Option<(Option<f64>, f64)>,
+) -> String {
+    use std::fmt::Write as _;
+    let mut line = format!(
+        "DIRECT_PATH_HEALTH pathCount={count} pathSwitches={switches} pathSendDrops={send_drops}"
+    );
+    if let Some((rtt, loss)) = active {
+        if let Some(rtt) = rtt {
+            let _ = write!(line, " pathRttMs={rtt}");
+        }
+        let _ = write!(line, " pathLossPercent={loss}");
+    }
+    line
+}
+
+#[cfg(test)]
+mod path_health_tests {
+    use super::path_health_line;
+
+    #[test]
+    fn an_unknown_active_path_reports_no_loss_figure() {
+        assert_eq!(
+            path_health_line(5, 0, 3, None),
+            "DIRECT_PATH_HEALTH pathCount=5 pathSwitches=0 pathSendDrops=3"
+        );
+        assert_eq!(
+            path_health_line(2, 1, 0, Some((Some(12.5), 0.0))),
+            "DIRECT_PATH_HEALTH pathCount=2 pathSwitches=1 pathSendDrops=0 pathRttMs=12.5 pathLossPercent=0"
+        );
     }
 }

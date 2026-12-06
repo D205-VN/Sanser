@@ -4,7 +4,7 @@
   import { onMount } from 'svelte';
   import BrandMark from './components/BrandMark.svelte';
   import Sidebar from './components/Sidebar.svelte';
-  import { runtimeStatus, stopEngine } from './lib/platform';
+  import { reportStartup, runtimeStatus, stopEngine } from './lib/platform';
   import type { Page, RuntimeStatus, SharingGroup, SharingMember, ConnectionSession } from './lib/types';
   import ActiveSession from './pages/ActiveSession.svelte';
   import About from './pages/About.svelte';
@@ -254,8 +254,10 @@
           else stopPerformance = stop;
         }
         diagnostics.add({ level: 'info', category: 'app', message: 'Sanser desktop initialized', details: { platform: loadedRuntime.platform, version: loadedRuntime.version } });
+        void reportStartup(true);
       } catch (error) {
         bootError = error instanceof Error ? error.message : $t('Unable to initialize Sanser');
+        void reportStartup(false, bootError);
       }
     })();
     return () => {

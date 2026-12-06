@@ -166,6 +166,7 @@ fn app_invoke(invoke: tauri::ipc::Invoke<tauri::Wry>) -> bool {
         device_identity::get_login_device,
         commands::load_preferences,
         commands::save_preferences,
+        commands::report_startup,
         commands::secure_get,
         commands::blocked_apps_trusted,
         commands::protect_blocked_apps,
