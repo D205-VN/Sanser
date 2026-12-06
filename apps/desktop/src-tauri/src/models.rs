@@ -259,6 +259,9 @@ pub struct StreamPreferences {
     pub resolution: Resolution,
     pub fps: u16,
     pub bitrate_mbps: f64,
+    /// Latest-frame pacing with any profile. Older files do not have it.
+    #[serde(default)]
+    pub ultra_low_latency: bool,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]

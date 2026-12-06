@@ -372,6 +372,31 @@ pub fn export_diagnostics(
 mod tests {
     use super::{BlockedAppsCheck, blocked_apps_fingerprint, check_blocked_apps};
 
+    /// The app's own defaults (kept in step by `preferencesContract.test.ts`)
+    /// must load, pass validation and save back without losing a field.
+    /// 2.3.44 failed to start because a new field was unknown here.
+    #[test]
+    fn the_apps_default_preferences_load_and_save_unchanged()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let text = include_str!("../tests/fixtures/default-preferences.json");
+        let mut json: serde_json::Value = serde_json::from_str(text)?;
+        json["stream"]["ultraLowLatency"] = serde_json::Value::Bool(true);
+        // JavaScript writes 20 where Rust writes 20.0; both are the same rate.
+        let bitrate = json["stream"]["bitrateMbps"].as_f64().ok_or("bitrate")?;
+        json["stream"]["bitrateMbps"] = serde_json::json!(bitrate);
+        let preferences: crate::models::Preferences = serde_json::from_value(json.clone())?;
+        super::validate_preferences(&preferences)?;
+        assert_eq!(serde_json::to_value(&preferences)?, json);
+        // Files written before the switch existed still load.
+        json["stream"]
+            .as_object_mut()
+            .ok_or("stream")?
+            .remove("ultraLowLatency");
+        let older: crate::models::Preferences = serde_json::from_value(json)?;
+        assert!(!older.stream.ultra_low_latency);
+        Ok(())
+    }
+
     #[test]
     fn blocked_app_fingerprint_detects_edits_outside_sanser() {
         let saved = vec!["com.google.Chrome".to_owned(), "chrome.exe".to_owned()];

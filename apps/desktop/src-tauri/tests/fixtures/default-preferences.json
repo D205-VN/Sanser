@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 2,
+  "serverUrl": "https://sanser.example",
+  "customServer": false,
+  "networkMode": "auto",
+  "stream": {
+    "profile": "auto",
+    "codec": "auto",
+    "resolution": "auto",
+    "fps": 60,
+    "bitrateMbps": 20,
+    "ultraLowLatency": false
+  },
+  "host": {
+    "autoOnline": false,
+    "autoAcceptOwnDevices": false,
+    "directUdpPort": 50000,
+    "audioEnabled": true,
+    "inputEnabled": true,
+    "clipboardEnabled": false,
+    "privacyScreen": false,
+    "privacyBlockInput": false,
+    "wakeOnLan": false,
+    "allowRecording": true,
+    "blockedApps": []
+  },
+  "input": {
+    "mouseMode": "auto",
+    "pollingRate": 120,
+    "releaseShortcut": "Control+Option+Escape",
+    "gamepadEnabled": false
+  },
+  "locale": "vi",
+  "startMinimized": false,
+  "diagnosticsEnabled": true,
+  "pinnedDeviceIds": [],
+  "trustedDeviceIds": []
+}
