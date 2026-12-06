@@ -40,8 +40,8 @@ void session(bool permission,bool control,bool sharing){
   }
   check(host && client,"allocate clipboard test ports");
   std::mutex mutex;std::string content="Tiếng Việt 😀";content.append(8192-content.size(),'x');
-  std::atomic<unsigned> operations{0},frames{0},keys{0};
-  host->onInput=[&](Input event){if(event.kind==Input::Key)++keys;};
+  std::atomic<unsigned> operations{0},frames{0},keys{0},smooth{0};
+  host->onInput=[&](Input event){if(event.kind==Input::Key)++keys;if(event.kind==Input::Scroll && event.code==2 && event.delta==-45)++smooth;};
   host->onClipboard=[&](bool write,std::string text,std::function<bool()> current,Peer::ClipboardResult done){
     check(current(),"provider called after cancellation");std::lock_guard lock(mutex);++operations;if(write)content=std::move(text);done(0,write ? std::string{}:content);
   };
@@ -64,12 +64,15 @@ void session(bool permission,bool control,bool sharing){
   if(permission && control && !sharing){
     check(status==0 && received==content && operations==1,"clipboard read duplicated or corrupted");
     check(waitFor([&]{return keys==2;}),"clipboard blocked reliable keys");
+    check(waitFor([&]{return client->preciseScrollAvailable();}),"controllable host did not announce smooth scroll");
+    client->input({Input::Scroll,0,0,2,-45,false});check(waitFor([&]{return smooth==1;}),"smooth scroll did not reach the host exactly");
     std::this_thread::sleep_for(std::chrono::milliseconds(120));done=false;
     check(client->clipboard(true,"clipboard update ế\r\n",[&](unsigned code,std::string text){status=code;received=std::move(text);done=true;}),"queue clipboard write");
     check(waitFor([&]{return done.load();}),"clipboard write timeout");
     {std::lock_guard lock(mutex);check(status==0 && received.empty() && content=="clipboard update ế\r\n" && operations==2,"clipboard write was not applied once");}
     check(!client->clipboard(true,std::string(8193,'a'),[](unsigned,std::string){}),"oversized clipboard queued");
   }else check(status==1 && operations==0,"forged clipboard capability bypassed host permission or view-only");
+  if(!control || sharing){check(!client->preciseScrollAvailable(),"view-only host announced smooth scroll");client->input({Input::Scroll,0,0,2,-45,false});std::this_thread::sleep_for(std::chrono::milliseconds(100));check(smooth==0,"view-only host received smooth scroll");}
   check(host->running() && client->running(),"clipboard failure stopped the media session");
   const auto before=operations.load();done=false;
   client->localClipboard(false,"",[&](unsigned code,std::string text){status=code;received=std::move(text);done=true;});

@@ -1046,6 +1046,7 @@ class _RemoteSessionState extends State<RemoteSession>
           c.mediaRevision == revision &&
           c.active?['id'] == sessionId &&
           c.phase == SessionPhase.streaming,
+      preciseScroll: () => c.telemetry['preciseScroll'] == true,
     );
     mode = c.active?['accessMode'] == 'view-only'
         ? TouchMode.pan

@@ -104,6 +104,9 @@ extern "C" JNIEXPORT jboolean JNICALL Java_com_sanser_mobile_NativeClient_text(J
 extern "C" JNIEXPORT jboolean JNICALL Java_com_sanser_mobile_NativeClient_remoteControlOff(JNIEnv*,jobject,jlong handle) {
   auto *h=reinterpret_cast<Handle*>(handle); return h && sanser_mobile_remote_control_off(h->client);
 }
+extern "C" JNIEXPORT jboolean JNICALL Java_com_sanser_mobile_NativeClient_preciseScrollAvailable(JNIEnv*,jobject,jlong handle) {
+  auto *h=reinterpret_cast<Handle*>(handle); return h && sanser_mobile_precise_scroll_available(h->client);
+}
 extern "C" JNIEXPORT jboolean JNICALL Java_com_sanser_mobile_NativeClient_textAvailable(JNIEnv*,jobject,jlong handle) {
   auto *h=reinterpret_cast<Handle*>(handle); return h && sanser_mobile_text_available(h->client);
 }

@@ -108,8 +108,17 @@ int main() {
       require(CGEventGetIntegerValueField(events.back(),kCGScrollWheelEventDeltaAxis1)==3,"Vertical scroll changed direction");
       input.apply({Input::Scroll,0,0,1,2,false});
       require(CGEventGetIntegerValueField(events.back(),kCGScrollWheelEventDeltaAxis1)==0 && CGEventGetIntegerValueField(events.back(),kCGScrollWheelEventDeltaAxis2)==-2,"Horizontal Windows scroll must preserve rightward direction on Mac");
-      const auto scrollCount=events.size();input.apply({Input::Scroll,0,0,2,1,false});
+      const auto scrollCount=events.size();input.apply({Input::Scroll,0,0,4,1,false});
       require(events.size()==scrollCount,"Unsupported scroll axis reached native injection");
+      input.apply({Input::Scroll,0,0,2,1,false});
+      require(events.size()==scrollCount,"A sub-point smooth scroll was injected instead of kept");
+      input.apply({Input::Scroll,0,0,2,2,false});
+      require(events.size()==scrollCount+1 && CGEventGetIntegerValueField(events.back(),kCGScrollWheelEventIsContinuous)==1 &&
+        CGEventGetIntegerValueField(events.back(),kCGScrollWheelEventPointDeltaAxis1)==1,"Smooth scroll remainder was lost");
+      input.apply({Input::Scroll,0,0,2,120,false});
+      require(CGEventGetIntegerValueField(events.back(),kCGScrollWheelEventPointDeltaAxis1)==40,"One smooth notch must move 40 points");
+      input.apply({Input::Scroll,0,0,3,-60,false});
+      require(CGEventGetIntegerValueField(events.back(),kCGScrollWheelEventPointDeltaAxis1)==0 && CGEventGetIntegerValueField(events.back(),kCGScrollWheelEventPointDeltaAxis2)==20,"Smooth horizontal scroll changed direction");
       for(const auto& mapping:keys) {
         input.apply(Input{});
         input.apply({Input::Key,0,0,mapping.hid,0,true});

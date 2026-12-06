@@ -128,7 +128,9 @@ int main() {
     require(!decodeInput(Bytes(9)),"truncated input"); key.code=0; require(!decodeInput(encodeInput(key)),"invalid HID key"); key.kind=Input::Button; key.code=3; require(!decodeInput(encodeInput(key)),"invalid mouse button");
     Input scroll{Input::Scroll,100,200,0,-120,false}; decoded=decodeInput(encodeInput(scroll)); require(decoded && decoded->delta==-120,"signed wheel");
     scroll.code=1;decoded=decodeInput(encodeInput(scroll));require(decoded && decoded->code==1 && decoded->delta==-120,"horizontal wheel round trip");
-    scroll.code=2;require(!decodeInput(encodeInput(scroll)),"unsupported scroll axis accepted");
+    scroll.code=2;scroll.delta=-37;decoded=decodeInput(encodeInput(scroll));require(decoded && decoded->code==2 && decoded->delta==-37,"precise vertical scroll round trip");
+    scroll.code=3;decoded=decodeInput(encodeInput(scroll));require(decoded && decoded->code==3,"precise horizontal scroll round trip");
+    scroll.code=4;require(!decodeInput(encodeInput(scroll)),"unsupported scroll axis accepted");
     require(hidFromMac(macKey(4))==4 && hidFromWindows(windowsKey(4))==4,"keyboard mapping round trip");
     Bytes frame{0,0,7,128,0,0,4,56}; frame.resize(2508,77); h.frameId=1; h.flags=snv2::kFlagKeyFrame;
     Reassembler frames; require(!frames.push(h,fragment(frame,2)),"partial frame"); require(!frames.push(h,fragment(frame,0)),"out of order partial"); require(!frames.push(h,fragment(frame,0)),"duplicate fragment"); auto ready=frames.push(h,fragment(frame,1)); require(ready && ready->width==1920 && ready->height==1080 && ready->keyframe && ready->data==Bytes(2500,77),"reassembled frame");

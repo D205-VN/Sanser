@@ -194,6 +194,7 @@ public:
   bool textAvailable() const { return !options_.host && !options_.sharing && options_.input && running_ && ready_ && peerUnicode_; }
   // True means queued, not that the foreground application accepted the edit.
   bool text(const std::string& utf8,std::uint32_t expectedGeneration=0);
+  bool preciseScrollAvailable() const { return !options_.host && !options_.sharing && options_.input && running_ && ready_ && peerPreciseScroll_; }
   bool clipboardAvailable() const { return !options_.host && options_.input && !options_.sharing && running_ && ready_ && peerClipboard_; }
   bool macHost() const { return !options_.host && ready_ && peerMacHost_; }
   using ClipboardResult=std::function<void(unsigned,std::string)>;
@@ -358,6 +359,7 @@ private:
   // is required before input resumes; video/control keep their own lifetime.
   bool peerInputRecovery_=false, inputRecoveryPending_=false, inputLeaseArmed_=false;
   std::atomic<bool> peerUnicode_{false};
+  std::atomic<bool> peerPreciseScroll_{false};
   std::atomic<bool> peerClipboard_{false};
   std::atomic<bool> peerMacHost_{false};
   std::atomic<bool> peerFiles_{false};

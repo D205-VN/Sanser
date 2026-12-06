@@ -29,7 +29,14 @@ class MobileTouchSurface extends StatefulWidget {
 
 class _MobileTouchSurfaceState extends State<MobileTouchSurface>
     with WidgetsBindingObserver {
-  double scale = 1, startScale = 1, scrollRemainder = 0;
+  double scale = 1, startScale = 1;
+
+  /// Finger travel not yet sent as whole notches (older hosts).
+  Offset scrollRemainder = Offset.zero;
+
+  /// The axis a scroll gesture locked to, so a vertical swipe never drifts
+  /// sideways (and the other way round). Null until the finger travels.
+  Axis? scrollAxis;
   Offset pan = Offset.zero,
       startPan = Offset.zero,
       startFocal = Offset.zero,
@@ -39,7 +46,10 @@ class _MobileTouchSurfaceState extends State<MobileTouchSurface>
   /// Direct touch: a one-finger swipe scrolls like a phone app.
   bool scrolling = false;
   Timer? fling;
-  double flingVelocity = 0;
+  Offset flingVelocity = Offset.zero;
+
+  /// Touchpad: two fingers are scrolling (fling continues after lift).
+  bool padScrolling = false;
 
   /// Direct touch: hold, then move, to drag.
   Offset? holdOrigin;
@@ -102,12 +112,41 @@ class _MobileTouchSurfaceState extends State<MobileTouchSurface>
   /// Screen pixels of finger travel per wheel step.
   static const double scrollStep = 24;
 
-  void _scrollBy(double dy) {
-    scrollRemainder += dy;
-    final lines = (scrollRemainder / scrollStep).truncate();
+  /// Touchpad two-finger scroll is a little faster per pixel.
+  static const double padScrollStep = 18;
+  double get _step =>
+      widget.mode == TouchMode.touchpad ? padScrollStep : scrollStep;
+
+  /// Content follows the finger: finger down scrolls up, finger right
+  /// scrolls left. Smooth hosts get every frame's travel; older hosts get
+  /// whole notches.
+  void _scrollBy(Offset travel) {
+    final axis = scrollAxis ??= travel.distance < 4
+        ? null
+        : (travel.dx.abs() > travel.dy.abs() ? Axis.horizontal : Axis.vertical);
+    if (axis == null) {
+      // Not enough travel to know the direction yet; keep it for later.
+      scrollRemainder += travel;
+      return;
+    }
+    final d = (axis == Axis.vertical
+        ? Offset(0, travel.dy + scrollRemainder.dy)
+        : Offset(travel.dx + scrollRemainder.dx, 0));
+    if (widget.input.smoothScrollAvailable) {
+      scrollRemainder = Offset.zero;
+      final perPixel = 120 / _step;
+      widget.input.smoothScroll(Offset(-d.dx * perPixel, d.dy * perPixel));
+      return;
+    }
+    final vertical = axis == Axis.vertical,
+        along = vertical ? d.dy : d.dx,
+        lines = (along / _step).truncate(),
+        rest = along - lines * _step;
+    scrollRemainder = vertical ? Offset(0, rest) : Offset(rest, 0);
     if (lines != 0) {
-      scrollRemainder -= lines * scrollStep;
-      unawaited(widget.input.scroll(lines));
+      unawaited(
+        widget.input.scroll(vertical ? lines : -lines, horizontal: !vertical),
+      );
     }
   }
 
@@ -117,15 +156,20 @@ class _MobileTouchSurfaceState extends State<MobileTouchSurface>
   }
 
   /// Keeps scrolling after a quick swipe, slowing down like a phone list.
-  void _startFling(double velocity) {
+  void _startFling(Offset velocity) {
     _stopFling();
-    if (velocity.abs() < 300) return;
-    flingVelocity = velocity.clamp(-6000.0, 6000.0);
+    final along = scrollAxis == Axis.horizontal
+        ? Offset(velocity.dx, 0)
+        : Offset(0, velocity.dy);
+    if (scrollAxis == null || along.distance < 300) return;
+    flingVelocity = along.distance > 6000
+        ? along / along.distance * 6000
+        : along;
     fling = Timer.periodic(const Duration(milliseconds: 16), (timer) {
       if (!mounted) return timer.cancel();
       _scrollBy(flingVelocity * .016);
       flingVelocity *= .92;
-      if (flingVelocity.abs() < 120) _stopFling();
+      if (flingVelocity.distance < 120) _stopFling();
     });
   }
 
@@ -136,7 +180,9 @@ class _MobileTouchSurfaceState extends State<MobileTouchSurface>
     startFocal = lastFocal = d.localFocalPoint;
     moved = false;
     multi = d.pointerCount > 1;
-    scrollRemainder = 0;
+    scrollRemainder = Offset.zero;
+    scrollAxis = null;
+    padScrolling = false;
   }
 
   void _update(ScaleUpdateDetails d) {
@@ -170,12 +216,8 @@ class _MobileTouchSurfaceState extends State<MobileTouchSurface>
     }
     if (widget.mode == TouchMode.touchpad) {
       if (multi) {
-        scrollRemainder += delta.dy;
-        final lines = (scrollRemainder / 18).truncate();
-        if (lines != 0) {
-          scrollRemainder -= lines * 18;
-          unawaited(widget.input.scroll(lines));
-        }
+        padScrolling = true;
+        _scrollBy(delta);
       } else {
         final fit = applyBoxFit(
           BoxFit.contain,
@@ -198,14 +240,15 @@ class _MobileTouchSurfaceState extends State<MobileTouchSurface>
       if (!scrolling) {
         if (_position(dragOrigin ?? startFocal) == null) return;
         scrolling = true;
-        scrollRemainder = 0;
+        scrollRemainder = Offset.zero;
+        scrollAxis = null;
         _point(dragOrigin ?? startFocal);
         // Count the travel since the finger touched down, so the content
         // keeps up with the finger.
-        _scrollBy((d.localFocalPoint - (dragOrigin ?? startFocal)).dy);
+        _scrollBy(d.localFocalPoint - (dragOrigin ?? startFocal));
         return;
       }
-      _scrollBy(delta.dy);
+      _scrollBy(delta);
     }
   }
 
@@ -214,9 +257,9 @@ class _MobileTouchSurfaceState extends State<MobileTouchSurface>
       unawaited(widget.input.button(0, false));
       dragging = false;
     }
-    if (scrolling) {
-      scrolling = false;
-      _startFling(d.velocity.pixelsPerSecond.dy);
+    if (scrolling || padScrolling) {
+      scrolling = padScrolling = false;
+      _startFling(d.velocity.pixelsPerSecond);
     }
   }
 
@@ -286,7 +329,7 @@ class _MobileTouchSurfaceState extends State<MobileTouchSurface>
         onPointerCancel: (event) {
           fingers.remove(event.pointer);
           dragging = false;
-          scrolling = false;
+          scrolling = padScrolling = false;
           holdOrigin = null;
           _stopFling();
           unawaited(widget.input.releaseAll());

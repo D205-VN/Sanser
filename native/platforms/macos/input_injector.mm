@@ -68,8 +68,18 @@ void MacInputInjector::apply(const Input& input) {
     emit(event); return;
   }
   if(input.kind==Input::Scroll) {
-    if(input.code>1)return;
-    auto event=input.code ? CGEventCreateScrollWheelEvent(source_,kCGScrollEventUnitLine,2,0,-static_cast<int>(input.delta)):
+    if(input.code>3)return;
+    CGEventRef event=nullptr;
+    if(input.code>1) {
+      // Precise axes carry 1/120 notch; one notch is 40 points. Keep the
+      // remainder so slow finger drags still add up instead of rounding away.
+      auto& rest=input.code==3 ? scrollRest_[1]:scrollRest_[0];
+      rest+=static_cast<int>(input.delta)*kScrollPointsPerNotch;
+      const int points=rest/120; rest-=points*120;
+      if(!points)return;
+      event=input.code==3 ? CGEventCreateScrollWheelEvent(source_,kCGScrollEventUnitPixel,2,0,-points):
+        CGEventCreateScrollWheelEvent(source_,kCGScrollEventUnitPixel,1,points);
+    } else event=input.code ? CGEventCreateScrollWheelEvent(source_,kCGScrollEventUnitLine,2,0,-static_cast<int>(input.delta)):
       CGEventCreateScrollWheelEvent(source_,kCGScrollEventUnitLine,1,static_cast<int>(input.delta));
     if(event) CGEventSetLocation(event,point_);
     emit(event); return;
@@ -105,6 +115,7 @@ void MacInputInjector::apply(const Input& input) {
   emit(event);
 }
 void MacInputInjector::reset() {
+  scrollRest_={};
   while(!keys_.empty()) { const auto code=*keys_.begin(); apply({Input::Key,0,0,code,0,false}); }
   while(!buttons_.empty()) {
     const auto code=*buttons_.begin(); buttons_.erase(code);

@@ -265,7 +265,7 @@ std::optional<Input> decodeInput(const Bytes& b) {
   if (b.size() != 10 || b[0] > Input::Reset || b[1] > 1) return std::nullopt;
   Input input{static_cast<Input::Kind>(b[0]), r16(b.data()+2), r16(b.data()+4), r16(b.data()+6), static_cast<std::int16_t>(r16(b.data()+8)), b[1] != 0};
   if ((input.kind == Input::Key && (input.code < 4 || input.code > 231)) || (input.kind == Input::Button && input.code > 2)) return std::nullopt;
-  if(input.kind==Input::Scroll && input.code>1)return std::nullopt;
+  if(input.kind==Input::Scroll && input.code>3)return std::nullopt;
   return input;
 }
 PacketCodec::PacketCodec(const std::string& token, bool host) {
@@ -758,6 +758,9 @@ bool Peer::queueInput(const Input& input) {
   if (!inputAvailable() && !releaseAll) return false;
   if(input.kind==Input::Gamepad)return false; // Only negotiated latest-state path.
   if(input.kind==Input::Text && !textAvailable()) return false;
+  // Precise (1/120 notch) scroll axes need a host that announced SSP1; old
+  // hosts reject them, so the caller falls back to whole notches.
+  if(input.kind==Input::Scroll && input.code>1 && !preciseScrollAvailable()) return false;
   // Never reserve a reliable sequence for an unsupported OS key/event. A
   // rejected payload would otherwise leave an unfillable ordered input gap.
   const auto encoded=encodeInput(input);
@@ -1007,7 +1010,7 @@ void Peer::process(const Bytes& bytes) {
     if(peerGeneration_) previousGenerations_.insert(peerGeneration_);
     peerGeneration_=h.keyId; peerFiles_=false;announcedFiles_=-1;peerCollab_=false;
     if(options_.files && std::getenv("SANSER_CONTROL_STDIN")) {std::fprintf(stdout,"SNUSER_FILE_RESET\n");std::fflush(stdout);}
-    peerSack_=false; peerAudio_=false; peerVideoProgress_=false; peerInputRecovery_=false; peerUnicode_=false; peerClipboard_=false; peerMacHost_=false;
+    peerSack_=false; peerAudio_=false; peerVideoProgress_=false; peerInputRecovery_=false; peerUnicode_=false; peerPreciseScroll_=false; peerClipboard_=false; peerMacHost_=false;
     peerGamepad_=false;peerGamepadAt_=0;lastGamepad_=lastGamepadCapability_=0;
     { std::lock_guard lock(displayMutex_); peerDisplays_.reset(); requestedDisplay_.reset(); displayRequest_.reset(); lastDisplaySequence_=0; }
     { std::lock_guard lock(userMailbox_->mutex);++userMailbox_->epoch;userMailbox_->hostJobs=0;userMailbox_->localJobs=0;userMailbox_->servicing=0;userMailbox_->replies.clear(); }
@@ -1076,6 +1079,7 @@ void Peer::process(const Bytes& bytes) {
       peerGamepadAt_=std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now().time_since_epoch()).count();return;
     }
     if(!options_.host && b==Bytes({'S','U','T','1'})) { peerUnicode_=true; return; }
+    if(!options_.host && b==Bytes({'S','S','P','1'})) { peerPreciseScroll_=true; return; }
     if(!options_.host && b==Bytes({'S','C','B','1'})) { peerClipboard_=true; return; }
     if(b==Bytes({'S','I','C','1'})) { peerInputRecovery_=true; return; }
     if(!options_.host && b.size()==5 && std::memcmp(b.data(),"SCP1",4)==0 && b[4]<=1) {
@@ -1592,8 +1596,11 @@ void Peer::loop() {
         // Optional authenticated host identity; older clients safely ignore it.
         if(options_.host) transmit(snv2::PacketType::Keepalive,Bytes{'S','H','M','1'});
 #endif
-        if(options_.host && options_.input && !options_.sharing && onInput)
+        if(options_.host && options_.input && !options_.sharing && onInput) {
           transmit(snv2::PacketType::Keepalive,Bytes{'S','U','T','1'});
+          // Pixel-smooth scroll axes 2/3 (delta in 1/120 notch).
+          transmit(snv2::PacketType::Keepalive,Bytes{'S','S','P','1'});
+        }
         if(options_.host && options_.input && !options_.sharing && options_.clipboard && onClipboard)
           transmit(snv2::PacketType::Keepalive,Bytes{'S','C','B','1'});
         if(options_.host)transmit(snv2::PacketType::Keepalive,Bytes{'S','G','C','1',

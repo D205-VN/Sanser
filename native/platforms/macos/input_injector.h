@@ -23,6 +23,8 @@ private:
   std::function<void(CGEventRef)> post_;
   std::set<std::uint16_t> keys_,buttons_;
   bool capsLock_=false;
+  static constexpr int kScrollPointsPerNotch=40;
+  std::array<int,2> scrollRest_{};
   struct Click { Clock::time_point at{}; CGPoint point{}; unsigned count=0; std::int64_t number=0; };
   std::array<Click,3> clicks_{};
   std::int64_t number_=0;

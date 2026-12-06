@@ -118,7 +118,11 @@ public:
         static constexpr DWORD up[]={MOUSEEVENTF_LEFTUP,MOUSEEVENTF_RIGHTUP,MOUSEEVENTF_MIDDLEUP};
         input.mi.dwFlags|=event.down?down[event.code]:up[event.code];
       }
-      if(event.kind==Input::Scroll) { if(event.code>1)return; input.mi.dwFlags=event.code ? MOUSEEVENTF_HWHEEL:MOUSEEVENTF_WHEEL; input.mi.mouseData=static_cast<DWORD>(static_cast<int>(event.delta)*WHEEL_DELTA); }
+      if(event.kind==Input::Scroll) {
+        // Codes 2/3 are already in 1/120 notch (WHEEL_DELTA) units.
+        if(event.code>3)return; input.mi.dwFlags=event.code%2 ? MOUSEEVENTF_HWHEEL:MOUSEEVENTF_WHEEL;
+        input.mi.mouseData=static_cast<DWORD>(event.code>1 ? static_cast<int>(event.delta):static_cast<int>(event.delta)*WHEEL_DELTA);
+      }
     }
     // Only track transitions accepted by the OS/helper. A failed release must
     // remain owned so Reset can retry after an elevated app/desktop returns.
@@ -490,6 +494,10 @@ void testWindowsInput() {
     const WORD units[]={0x1ebf,0xd83d,0xde00};
     for(unsigned i=0;i<6;++i) require(attempts[i].type==INPUT_KEYBOARD && attempts[i].ki.wVk==0 &&
       attempts[i].ki.wScan==units[i/2] && attempts[i].ki.dwFlags==(KEYEVENTF_UNICODE|(i%2?KEYEVENTF_KEYUP:0)),"Unicode did not use VK_PACKET UTF-16 input");
+    attempts.clear(); injector.apply({Input::Scroll,0,0,1,-2,false}); injector.apply({Input::Scroll,0,0,2,-37,false}); injector.apply({Input::Scroll,0,0,3,45,false}); injector.apply({Input::Scroll,0,0,4,1,false});
+    require(attempts.size()==3 && attempts[0].mi.dwFlags==MOUSEEVENTF_HWHEEL && static_cast<int>(attempts[0].mi.mouseData)==-240 &&
+      attempts[1].mi.dwFlags==MOUSEEVENTF_WHEEL && static_cast<int>(attempts[1].mi.mouseData)==-37 &&
+      attempts[2].mi.dwFlags==MOUSEEVENTF_HWHEEL && static_cast<int>(attempts[2].mi.mouseData)==45,"Smooth wheel must pass 1/120 notch units unchanged");
     attempts.clear(); edit.text="a\xed\xa0\x80"; injector.apply(edit);
     require(attempts.empty(),"Invalid Unicode injected a partial prefix");
     injector.setViewport(0,0,640,480);
