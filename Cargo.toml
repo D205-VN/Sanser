@@ -7,7 +7,7 @@ members = [
 ]
 
 [workspace.package]
-version = "2.3.47"
+version = "2.4.0"
 edition = "2024"
 license = "LicenseRef-Proprietary"
 license-file = "LICENSE"

@@ -1,7 +1,7 @@
 {
   "name": "@sanser/desktop",
   "private": true,
-  "version": "2.3.47",
+  "version": "2.4.0",
   "type": "module",
   "scripts": {
     "dev": "vite",

@@ -130,6 +130,8 @@ export const VI: Record<string, string> = {
   "On Windows versions that cannot exclude Sanser from audio capture, shared system sound pauses while the host is in voice to prevent echo. It resumes after leaving voice.": "Trên các bản Windows không thể loại Sanser khỏi luồng thu âm, âm thanh hệ thống được chia sẻ sẽ tạm dừng khi host đang ở trong voice để tránh vọng tiếng. Âm thanh tiếp tục sau khi rời voice.",
   "Voice is running in the floating controls. Shared system sound pauses until that voice window closes.": "Voice đang chạy trong bảng điều khiển nổi. Âm thanh hệ thống được chia sẻ tạm dừng cho đến khi cửa sổ voice đó đóng.",
   "Language": "Ngôn ngữ",
+  "Light appearance": "Giao diện sáng",
+  "Dark appearance": "Giao diện tối",
   "Unable to save changes. Please try again.": "Không thể lưu thay đổi. Vui lòng thử lại.",
   "Device details unavailable": "Không có thông tin thiết bị",
   "Last use unavailable": "Không rõ lần dùng gần nhất",

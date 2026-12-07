@@ -42,6 +42,10 @@ class _SanserAppState extends State<SanserApp> {
     title: 'Sanser',
     debugShowCheckedModeBanner: false,
     theme: sanserTheme(),
+    builder: (context, child) => DecoratedBox(
+      decoration: sanserBackdrop,
+      child: child ?? const SizedBox.shrink(),
+    ),
     home: FutureBuilder<void>(
       future: ready,
       builder: (context, snapshot) =>

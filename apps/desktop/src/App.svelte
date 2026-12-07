@@ -32,6 +32,7 @@
   import { sharing } from './stores/sharing';
   import Updater from './components/Updater.svelte';
   import LanguageToggle from './components/LanguageToggle.svelte';
+  import ThemeToggle from './components/ThemeToggle.svelte';
   import ConnectionAlerts from './components/ConnectionAlerts.svelte';
   import FileInvitations from './components/FileInvitations.svelte';
   import { incomingSharingInvitations } from './lib/sharingInvitations';
@@ -90,7 +91,7 @@
   const pageMeta: Record<Page, { section: string; label: string }> = {
     computers: { section: tk('Workspace'), label: tk('Computers') },
     friends: { section: tk('Workspace'), label: tk('Friends') },
-    host: { section: tk('Workspace'), label: tk('Host') },
+    host: { section: tk('Workspace'), label: tk('Share this computer') },
     session: { section: tk('Workspace'), label: tk('Active session') },
     history: { section: tk('Workspace'), label: tk('History') },
     exam: { section: tk('Workspace'), label: tk('Exam') },
@@ -293,12 +294,14 @@
     <Sidebar active={page === 'diagnostics' ? 'settings' : page} {navigate} />
     <div class="content-shell">
       <header class="titlebar">
+        <div class="title-brand" aria-hidden="true"><BrandMark size={34} label="Sanser" /><strong>Sanser</strong></div>
         <div class="title-context">
           <span>{$t(pageMeta[page].section)}</span><span class="breadcrumb-divider" aria-hidden="true">/</span>
-          <strong>{$t(pageMeta[page].label)}</strong>
+          {#key pageMeta[page].label}<strong class="page-title">{$t(pageMeta[page].label)}</strong>{/key}
         </div>
         <div class="title-actions">
           <LanguageToggle />
+          <ThemeToggle />
           {#if $sharing.ownGroup}<span class="sharing-indicator" role="status">{$sharing.paused ? $t('Sharing paused') : $t('Sharing')} · {$t('{count} watching', { count: watchingCount })} <button class="button small danger" disabled={$sharing.busy} onclick={stopSharing}>{$t('Stop')}</button></span>{/if}
           <span class="account-avatar" aria-hidden="true">{($session.account?.email ?? 'S').slice(0, 1).toUpperCase()}</span>
           <span class="title-account" title={$session.account?.email}>{$session.account?.email}</span>

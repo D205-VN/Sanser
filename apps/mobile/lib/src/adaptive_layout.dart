@@ -1,4 +1,7 @@
+import 'dart:ui' show ImageFilter;
+
 import 'package:flutter/material.dart';
+import 'theme.dart';
 
 /// Window-based rather than device-name/orientation checks: narrow tablet
 /// windows keep the phone layout; a landscape phone keeps bottom navigation.
@@ -89,13 +92,44 @@ class MobileWorkspace extends StatelessWidget {
         ),
         bottomNavigationBar: wide
             ? null
-            : NavigationBar(
-                selectedIndex: selectedIndex,
-                onDestinationSelected: onSelected,
-                destinations: [
-                  for (final (index, item) in _destinations.indexed)
-                    NavigationDestination(icon: _icon(index), label: item.$2),
-                ],
+            : SafeArea(
+                minimum: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(30),
+                  child: BackdropFilter(
+                    filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: sanserGlassStrong,
+                        borderRadius: BorderRadius.circular(30),
+                        border: Border.all(color: sanserGlassBorder),
+                      ),
+                      // The pill already sits inside the safe area; without
+                      // this the bar adds the notch and home-indicator
+                      // insets again as empty space inside the pill.
+                      child: MediaQuery(
+                        data: MediaQuery.of(context)
+                            .removePadding(removeTop: true, removeBottom: true)
+                            .removeViewPadding(
+                              removeTop: true,
+                              removeBottom: true,
+                            )
+                            .removeViewInsets(removeBottom: true),
+                        child: NavigationBar(
+                          selectedIndex: selectedIndex,
+                          onDestinationSelected: onSelected,
+                          destinations: [
+                            for (final (index, item) in _destinations.indexed)
+                              NavigationDestination(
+                                icon: _icon(index),
+                                label: item.$2,
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
               ),
       );
     },

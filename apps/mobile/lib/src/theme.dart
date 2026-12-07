@@ -9,6 +9,22 @@ const sanserAccentGradient = LinearGradient(
   colors: [SanserTokens.accent, sanserViolet],
 );
 
+/// Frosted layers shared by the glass screens.
+const sanserGlass = Color(0x14ffffff);
+const sanserGlassStrong = Color(0xcc1a1e27);
+const sanserGlassBorder = Color(0x1fffffff);
+
+/// Deep navy backdrop with soft teal and violet light, drawn behind every
+/// page so the translucent cards read as glass.
+const sanserBackdrop = BoxDecoration(
+  gradient: LinearGradient(
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+    colors: [Color(0xff10182a), Color(0xff0d1118), Color(0xff161226)],
+    stops: [0, .55, 1],
+  ),
+);
+
 ThemeData sanserTheme() {
   const t = 14.0;
   final outline = OutlineInputBorder(
@@ -18,7 +34,7 @@ ThemeData sanserTheme() {
   return ThemeData(
     brightness: Brightness.dark,
     useMaterial3: true,
-    scaffoldBackgroundColor: SanserTokens.background,
+    scaffoldBackgroundColor: Colors.transparent,
     colorScheme: const ColorScheme.dark(
       primary: SanserTokens.accent,
       onPrimary: SanserTokens.onAccent,
@@ -33,7 +49,7 @@ ThemeData sanserTheme() {
       outlineVariant: SanserTokens.border,
     ),
     appBarTheme: const AppBarTheme(
-      backgroundColor: SanserTokens.background,
+      backgroundColor: Colors.transparent,
       foregroundColor: SanserTokens.text,
       surfaceTintColor: Colors.transparent,
       elevation: 0,
@@ -70,7 +86,7 @@ ThemeData sanserTheme() {
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
-      fillColor: SanserTokens.raised,
+      fillColor: SanserTokens.raised.withValues(alpha: .86),
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
       border: outline,
       enabledBorder: outline,
@@ -79,13 +95,13 @@ ThemeData sanserTheme() {
       ),
     ),
     cardTheme: CardThemeData(
-      color: SanserTokens.surface,
+      color: sanserGlass,
       surfaceTintColor: Colors.transparent,
       elevation: 0,
       margin: EdgeInsets.zero,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(20),
-        side: const BorderSide(color: SanserTokens.border),
+        borderRadius: BorderRadius.circular(22),
+        side: const BorderSide(color: sanserGlassBorder),
       ),
     ),
     filledButtonTheme: FilledButtonThemeData(
@@ -94,14 +110,15 @@ ThemeData sanserTheme() {
         textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
         disabledBackgroundColor: SanserTokens.raised,
         disabledForegroundColor: SanserTokens.mutedLow,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(t)),
+        shape: const StadiumBorder(),
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
         minimumSize: const Size(44, SanserTokens.touchTarget),
-        side: const BorderSide(color: SanserTokens.borderStrong),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(t)),
+        side: const BorderSide(color: sanserGlassBorder),
+        backgroundColor: sanserGlass,
+        shape: const StadiumBorder(),
       ),
     ),
     iconButtonTheme: IconButtonThemeData(
@@ -112,11 +129,11 @@ ThemeData sanserTheme() {
       ),
     ),
     navigationBarTheme: NavigationBarThemeData(
-      backgroundColor: SanserTokens.background,
+      backgroundColor: Colors.transparent,
       surfaceTintColor: Colors.transparent,
-      indicatorColor: SanserTokens.accent.withValues(alpha: .18),
+      indicatorColor: SanserTokens.accent.withValues(alpha: .22),
       indicatorShape: const StadiumBorder(),
-      height: 72,
+      height: 66,
       labelTextStyle: WidgetStateProperty.resolveWith(
         (states) => TextStyle(
           fontSize: 12,
@@ -134,13 +151,17 @@ ThemeData sanserTheme() {
         ),
       ),
     ),
+    navigationRailTheme: const NavigationRailThemeData(
+      backgroundColor: Colors.transparent,
+      indicatorColor: Color(0x388ab4ff),
+    ),
     bottomSheetTheme: BottomSheetThemeData(
-      backgroundColor: SanserTokens.surface,
+      backgroundColor: sanserGlassStrong,
       surfaceTintColor: Colors.transparent,
       showDragHandle: true,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-        side: const BorderSide(color: SanserTokens.border),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        side: const BorderSide(color: sanserGlassBorder),
       ),
     ),
   );
