@@ -1,4 +1,4 @@
-export const SANSER_VERSION = '2.4.1' as const;
+export const SANSER_VERSION = '2.4.2' as const;
 export const PROTOCOL_VERSION = 2 as const;
 export const NATIVE_PROTOCOL = 'Native direct' as const;
 
@@ -484,6 +484,26 @@ export interface FriendsOverview {
   /** Read to a friend, e.g. `ABCD-2345`. */
   code: string;
   friends: Friend[];
+}
+
+/** A friend you invited to watch your sharing group. */
+export interface SharingFriendInvite {
+  id: string;
+  /** The friendship id from the friends list. */
+  friendId: string;
+  name: string;
+  state: 'invited' | 'accepted';
+  /** The viewer seat, once the friend joined. */
+  memberId?: string;
+}
+
+/** A friend's invitation to watch their shared screen. */
+export interface IncomingFriendSharing {
+  id: string;
+  sharingId: string;
+  ownerName: string;
+  hostName: string;
+  createdAt: number;
 }
 
 /** A computer a friend shares with you. */

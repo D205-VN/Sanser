@@ -47,5 +47,19 @@ export const VI_FRIENDS: Record<string, string> = {
   "Your friend's computer is offline.": "Máy của bạn bè đang ngoại tuyến.",
   "Your friend's computer is busy with another session. Try again when it is free.": "Máy của bạn bè đang bận với phiên khác. Hãy thử lại khi máy rảnh.",
   "This computer already has an active session.": "Máy này đang có một phiên khác.",
-  "Your friend's computer needs a newer Sanser version.": "Máy của bạn bè cần cập nhật Sanser."
+  "Your friend's computer needs a newer Sanser version.": "Máy của bạn bè cần cập nhật Sanser.",
+  // Friends in a multi-viewer sharing group.
+  "{name} (friend)": "{name} (bạn bè)",
+  "Invitation sent · waiting for your friend to join": "Đã gửi lời mời · chờ bạn bè vào xem",
+  "Withdraw": "Rút lại",
+  "Invite a friend": "Mời bạn bè",
+  "No friends to invite": "Chưa có bạn bè để mời",
+  "Choose a friend…": "Chọn bạn bè…",
+  "Your friend chooses which of their computers to watch on. They see only this screen, never your account.": "Bạn bè tự chọn máy của họ để xem. Họ chỉ thấy màn hình này, không thấy tài khoản của bạn.",
+  "Invite your own computers or your friends.": "Mời máy trong tài khoản của bạn hoặc bạn bè.",
+  "{name} invited you to watch {computer}.": "{name} mời bạn xem màn hình {computer}.",
+  "Friend · View only · Your keyboard and mouse remain on this computer.": "Bạn bè · Chỉ xem · Bàn phím và chuột của bạn vẫn ở máy này.",
+  "Joining…": "Đang vào…",
+  "New message from {name}. Open chat.": "Tin nhắn mới từ {name}. Mở trò chuyện.",
+  "this friend is already invited to the sharing group": "Bạn này đã được mời vào nhóm chia sẻ"
 };

@@ -21,7 +21,7 @@ vi.mock('../stores/presence', async () => {
 });
 vi.mock('../stores/sharing', async () => {
   const { writable } = await import('svelte/store');
-  return { sharing: writable({ ownGroup: null, paused: false, devices: [{ id: 'laptop', name: 'My Laptop' }] }) };
+  return { sharing: writable({ ownGroup: null, paused: false, devices: [{ id: 'laptop', name: 'My Laptop' }], friendInvites: [] }) };
 });
 import { connection } from '../stores/connection';
 import CommsDock from './CommsDock.svelte';
@@ -63,4 +63,16 @@ it('counts unread messages on the closed button', async () => {
   expect(await screen.findByLabelText('1 unread messages')).toBeInTheDocument();
   await fireEvent.click(screen.getByRole('button', { name: /Chat & voice/ }));
   await waitFor(() => expect(screen.queryByLabelText('1 unread messages')).not.toBeInTheDocument());
+});
+
+it('shows a new message beside the closed button and opens the chat from it', async () => {
+  mocks.snapshot.mockResolvedValue({ available: true, host: false, peers: 1, legacyPeers: 0, annotations: true, cursor: 1,
+    events: [{ seq: 1, kind: 'chat', from: 'host', name: 'Office PC', own: false, text: 'Xem   giúp mình', atMs: 0 }] });
+  store.set({ session: { id: 's3', status: 'accepted', wireProtocol: 'snv2' }, engineRunning: true });
+  render(CommsDock);
+  const bubble = await screen.findByRole('button', { name: /New message from Office PC/ });
+  expect(bubble).toHaveTextContent('Xem giúp mình');
+  await fireEvent.click(bubble);
+  expect(screen.getByRole('button', { name: /Chat & voice/ })).toHaveAttribute('aria-expanded', 'true');
+  await waitFor(() => expect(screen.queryByRole('button', { name: /New message from/ })).not.toBeInTheDocument());
 });

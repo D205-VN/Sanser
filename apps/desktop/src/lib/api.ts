@@ -5,6 +5,8 @@ import type {
   RequestedStream,
   CreatedGuestGrant,
   FriendComputer,
+  IncomingFriendSharing,
+  SharingFriendInvite,
   FriendsOverview,
   Friend,
   GuestDeviceInfo,
@@ -604,6 +606,34 @@ export class ApiClient {
   }
 
   /** Asks to connect to a friend's computer. The answer carries a token for that one session. */
+  async sharingFriendInvites(id: string): Promise<SharingFriendInvite[]> {
+    return this.request(`/api/v2/sharing/${encodeURIComponent(id)}/friends`);
+  }
+
+  async inviteFriendToSharing(id: string, friendId: string): Promise<SharingFriendInvite[]> {
+    return this.request(`/api/v2/sharing/${encodeURIComponent(id)}/friends`, { method: 'POST', body: { friendId } });
+  }
+
+  async cancelFriendSharingInvite(id: string, inviteId: string): Promise<SharingFriendInvite[]> {
+    return this.request(`/api/v2/sharing/${encodeURIComponent(id)}/friends/${encodeURIComponent(inviteId)}/cancel`, { method: 'POST' });
+  }
+
+  async incomingFriendSharing(): Promise<IncomingFriendSharing[]> {
+    return this.request('/api/v2/friends/sharing-invitations');
+  }
+
+  async declineFriendSharing(id: string): Promise<void> {
+    await this.request(`/api/v2/friends/sharing-invitations/${encodeURIComponent(id)}/respond`, { method: 'POST', body: { accept: false } });
+  }
+
+  /** Joins a friend's sharing group; answers like a friend connection. */
+  async joinFriendSharing(id: string, requesterDeviceId: string): Promise<GuestRedemption> {
+    const result = await this.request<Omit<GuestRedemption, 'session'> & { session: RawSession }>(`/api/v2/friends/sharing-invitations/${encodeURIComponent(id)}/respond`, {
+      method: 'POST', body: { accept: true, requesterDeviceId }
+    });
+    return { ...result, session: normalizeConnectionSession(result.session) };
+  }
+
   async connectToFriend(hostDeviceId: string, requesterDeviceId: string, networkMode: NetworkMode): Promise<GuestRedemption> {
     const result = await this.request<Omit<GuestRedemption, 'session'> & { session: RawSession }>('/api/v2/friends/connect', {
       method: 'POST', body: { hostDeviceId, requesterDeviceId, networkMode }

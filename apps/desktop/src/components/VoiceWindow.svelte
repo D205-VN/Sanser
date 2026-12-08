@@ -69,17 +69,24 @@
   <div bind:this={sink} class="audio-sink"></div>
 </main>
 <style>
-  :global(body) { margin: 0; background: var(--sn-background); color: var(--sn-text); font: 13px system-ui,sans-serif; }
-  main { padding: 15px; min-height: 160px; box-sizing: border-box; border: 1px solid var(--sn-border); border-radius: 14px; }
+  /* Floating glass pill, matching the main window's glass design. */
+  :global(html), :global(body) { margin: 0; height: 100%; overflow: hidden; }
+  :global(body) { background: var(--backdrop, var(--sn-background)); color: var(--sn-text); font: 13px -apple-system, BlinkMacSystemFont, system-ui, sans-serif; }
+  main { height: 100%; padding: 16px 16px 12px; box-sizing: border-box; border: 1px solid var(--glass-border, var(--sn-border)); border-radius: 22px;
+    background: var(--glass-strong, var(--sn-surface)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08); }
   header { display:flex; align-items:center; gap:8px; }
-  .identity { display:flex; align-items:center; gap:10px; flex:1; min-width:0; cursor:grab; }
-  .identity :global(svg) { width:22px; height:22px; color:var(--sn-success); }
-  strong,span { display:block; } span { font-size:12px; color:var(--sn-muted); margin-top:4px; }
-  button { display:grid; place-items:center; width:38px; height:36px; padding:0; border:1px solid var(--sn-border); border-radius:9px; background:var(--sn-surface); color:var(--sn-text); cursor:pointer; }
+  .identity { display:flex; align-items:center; gap:11px; flex:1; min-width:0; cursor:grab; }
+  .identity :global(svg) { box-sizing: border-box; width:38px; height:38px; padding:9px; border-radius:50%; color:#fff;
+    background: linear-gradient(135deg, var(--sn-accent), #b59cff); box-shadow: inset 0 1px 0 rgba(255,255,255,.45); flex-shrink: 0; }
+  strong { display:block; font-size:14px; } span { display:block; font-size:12px; color:var(--sn-muted); margin-top:3px; }
+  button { display:grid; place-items:center; width:40px; height:40px; padding:0; border:1px solid var(--glass-border, var(--sn-border)); border-radius:50%;
+    background: var(--layer-option, var(--sn-surface)); color:var(--sn-text); cursor:pointer; transition: transform .2s, background .2s; }
+  button:active:not(:disabled) { transform: scale(.92); }
   button :global(svg) { width:18px; height:18px; } button:disabled { opacity:.4; cursor:default; }
   button:focus-visible { outline:2px solid var(--sn-accent); outline-offset:2px; }
-  .live { color:var(--sn-success); background:var(--sn-success-soft); } .leave,.failure { color:var(--sn-danger); }
-  p { margin:15px 0 8px; line-height:1.4; color:var(--sn-muted); } small { display:block; color:var(--sn-muted); font-size:12px; }
-  .resume { display:block; width:auto; padding:5px 10px; height:auto; margin-bottom:7px; }
+  .live { color:var(--sn-success); background:var(--sn-success-soft); border-color: var(--sn-success); }
+  .leave { color:#fff; background:#e5484d; border-color: transparent; } .failure { color:var(--sn-danger); }
+  p { margin:14px 2px 6px; line-height:1.45; color:var(--sn-muted); } small { display:block; margin: 0 2px; color:var(--sn-muted); font-size:12px; }
+  .resume { display:block; width:auto; height:auto; padding:6px 14px; margin-bottom:7px; border-radius:999px; }
   .audio-sink { display:none; }
 </style>

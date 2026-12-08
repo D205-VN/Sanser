@@ -37,6 +37,8 @@
   import ConnectionAlerts from './components/ConnectionAlerts.svelte';
   import FileInvitations from './components/FileInvitations.svelte';
   import { incomingSharingInvitations } from './lib/sharingInvitations';
+  import { friendSharing } from './stores/friendSharing';
+  import type { IncomingFriendSharing } from './lib/types';
   import { showSharingInvitationAlert } from './lib/connectionAlerts';
   import { connectionAlerts } from './stores/connectionAlerts';
 
@@ -76,6 +78,25 @@
       void showSharingInvitationAlert($t('Screen sharing invitation'), $t('{name} invited you to view its screen.', { name }));
     }
   });
+
+  $effect(() => {
+    if (runtime && $session.mode === 'cloud' && !signingOut) friendSharing.start();
+    else if ($session.mode !== 'guest') friendSharing.stop();
+  });
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity
+  const announcedFriendInvitations = new Set<string>();
+  $effect(() => {
+    for (const invitation of $friendSharing.invitations) {
+      if (announcedFriendInvitations.has(invitation.id)) continue;
+      announcedFriendInvitations.add(invitation.id);
+      void showSharingInvitationAlert($t('Screen sharing invitation'), $t('{name} invited you to watch {computer}.', { name: invitation.ownerName, computer: invitation.hostName }));
+    }
+  });
+  async function respondFriendInvitation(invitation: IncomingFriendSharing, accept: boolean): Promise<void> {
+    sharingActionError = null;
+    try { if (accept) await friendSharing.join(invitation); else await friendSharing.decline(invitation); }
+    catch (error) { sharingActionError = error instanceof Error ? error.message : $t('Unable to respond to the invitation'); }
+  }
 
   async function respondInvitation(group: SharingGroup, member: SharingMember, accept: boolean): Promise<void> {
     sharingActionError = null;
@@ -315,6 +336,9 @@
         {#if sharingActionError}<div class="notice error" role="alert">{$t(sharingActionError)}</div>{/if}
         <FileInvitations hostSession={hostFileSession} clientSession={$connection.engineRunning && $connection.session?.accessMode !== 'view-only' ? $connection.session?.id ?? null : null} {navigate} />
         {#if $sharing.error && page !== 'host'}<div class="notice warning" role="status">{$t('Screen sharing invitations could not be loaded.')} {$t($sharing.error)} <button class="button small" onclick={() => sharing.refresh()}>{$t('Retry invitations')}</button></div>{/if}
+        {#each $friendSharing.invitations as invitation (invitation.id)}
+          <div class="notice sharing-invitation" role="status"><div><strong>{$t('{name} invited you to watch {computer}.', { name: invitation.ownerName, computer: invitation.hostName })}</strong><p>{$t('Friend · View only · Your keyboard and mouse remain on this computer.')}</p></div><span class="button-row"><button class="button primary" disabled={$friendSharing.busyId !== null || $connection.session !== null || runtime.capabilities.clientEngine.state !== 'available'} onclick={() => respondFriendInvitation(invitation, true)}>{$friendSharing.busyId === invitation.id ? $t('Joining…') : $t('Join')}</button><button class="button" disabled={$friendSharing.busyId !== null} onclick={() => respondFriendInvitation(invitation, false)}>{$t('Decline')}</button></span></div>
+        {/each}
         {#each invitations as invitation (invitation.member.id)}
           <div class="notice sharing-invitation" role="status"><div><strong>{$t('{name} invited you to view its screen.', { name: $sharing.devices.find((device) => device.id === invitation.group.hostDeviceId)?.name ?? $t('A computer in your account') })}</strong><p>{$t('View only · Your keyboard and mouse remain on this computer.')}</p></div><span class="button-row"><button class="button primary" disabled={$sharing.busy || $connection.session !== null} onclick={() => respondInvitation(invitation.group, invitation.member, true)}>{invitation.member.state === 'accepted' ? $t('Open shared screen') : $t('Join')}</button>{#if invitation.member.state === 'invited'}<button class="button" disabled={$sharing.busy} onclick={() => respondInvitation(invitation.group, invitation.member, false)}>{$t('Decline')}</button>{/if}{#if $connectionAlerts.permission === 'not-granted' || $connectionAlerts.permission === 'unknown'}<button class="button" onclick={() => connectionAlerts.checkPermission(true)}>{$t('Enable desktop alerts')}</button>{/if}</span></div>
         {/each}

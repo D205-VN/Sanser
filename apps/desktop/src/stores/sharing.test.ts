@@ -2,7 +2,7 @@ import { get } from 'svelte/store';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { RuntimeStatus, SharingGroup } from '../lib/types';
 const mocks = vi.hoisted(() => ({
-  api: { supportsSharingMedia: vi.fn(), sharingGroups: vi.fn(), devices: vi.fn(), createSharingGroup: vi.fn(),
+  api: { supportsSharingMedia: vi.fn(), sharingFriendInvites: vi.fn(), sharingGroups: vi.fn(), devices: vi.fn(), createSharingGroup: vi.fn(),
     sessionCredentials: vi.fn(), hostSessions: vi.fn(), sharingHeartbeat: vi.fn(), getAccessToken: vi.fn(), disconnectSession: vi.fn(),
     removeSharingViewer: vi.fn(), stopSharingGroup: vi.fn(), respondSharingInvitation: vi.fn(), getSession: vi.fn() },
   coordinate: vi.fn(), release: vi.fn(), launch: vi.fn(), add: vi.fn(), remove: vi.fn(), stop: vi.fn(), relay: vi.fn(), stopRelay: vi.fn(), relayFailure: vi.fn(), statuses: vi.fn()
@@ -37,7 +37,7 @@ let stores: ReturnType<typeof createSharingStore>[] = [];
 beforeEach(() => {
   vi.useFakeTimers(); vi.resetAllMocks();
   group = { id: 'group', hostDeviceId: 'host', state: 'preparing', networkMode: 'auto', qualityProfile: 'balanced', maxViewers: 3, createdAt: 1, updatedAt: 1, members: [] };
-  mocks.api.supportsSharingMedia.mockResolvedValue(true); mocks.statuses.mockResolvedValue([]);
+  mocks.api.supportsSharingMedia.mockResolvedValue(true); mocks.api.sharingFriendInvites.mockResolvedValue([]); mocks.statuses.mockResolvedValue([]);
   mocks.api.sharingGroups.mockImplementation(() => Promise.resolve({ items: [group] }));
   mocks.api.devices.mockResolvedValue({ items: [] }); mocks.api.createSharingGroup.mockImplementation(() => Promise.resolve(group));
   mocks.api.disconnectSession.mockResolvedValue(undefined);

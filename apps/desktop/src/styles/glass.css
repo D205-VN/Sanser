@@ -335,3 +335,33 @@ textarea.input { border-radius: 16px; }
   .content-shell, .titlebar, .sidebar .nav-group, .sidebar-computer { background: var(--glass-strong); }
 }
 @media (prefers-reduced-motion: reduce) { .connection-steps li.current > span { animation: none; } }
+
+/* ---------- Title bar extras: sharing status, update ---------- */
+.title-actions { flex-wrap: nowrap; white-space: nowrap; }
+.title-actions .button { white-space: nowrap; }
+.titlebar .sharing-indicator {
+  display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 4px 0 12px; border-radius: 999px;
+  font-size: 12.5px; font-weight: 600; color: var(--green); background: var(--green-soft, rgba(95, 217, 168, .14));
+  border: 1px solid color-mix(in srgb, var(--green) 35%, transparent);
+}
+.titlebar .sharing-indicator::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; animation: glass-pulse-green 1.8s infinite; }
+@keyframes glass-pulse-green { 0% { box-shadow: 0 0 0 0 currentColor; } 70%, 100% { box-shadow: 0 0 0 6px transparent; } }
+.titlebar .sharing-indicator .button { min-height: 26px; height: 26px; padding-inline: 10px; font-size: 12px; }
+/* Sharing and an update both need room: drop the e-mail first, then the sign-out label shrinks. */
+.titlebar:has(.sharing-indicator) .title-account, .titlebar:has(.title-actions > .button.primary) .title-account { display: none; }
+@media (max-width: 1320px) { .titlebar:has(.sharing-indicator) .page-title { font-size: 26px; } }
+@media (max-width: 1180px) { .titlebar .sharing-indicator { font-size: 0; gap: 6px; padding-left: 10px; } .titlebar .sharing-indicator .button { font-size: 12px; } }
+
+/* ---------- Guest session (friend's computer / support) ---------- */
+.guest-shell { height: 100vh; }
+.guest-shell .titlebar { grid-template-columns: 1fr auto; }
+.guest-shell .title-context { grid-column: 1; justify-self: start; display: flex; align-items: center; gap: 10px; min-width: 0; }
+.guest-shell .title-context > span:not(.breadcrumb-divider) { display: inline; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.guest-shell .title-context > .breadcrumb-divider { display: inline; color: var(--muted); opacity: .5; }
+.guest-shell .title-actions { grid-column: 2; }
+.guest-shell > .page-scroll {
+  position: fixed; inset: 104px 24px 24px; height: auto; overflow-y: auto; z-index: 1;
+  border: 1px solid var(--glass-border); border-radius: 28px; background: var(--glass); box-shadow: var(--glass-shadow);
+  backdrop-filter: blur(28px) saturate(1.25); -webkit-backdrop-filter: blur(28px) saturate(1.25);
+  padding: 26px clamp(20px, 3vw, 40px) 40px;
+}

@@ -2,7 +2,7 @@ import { get, writable } from 'svelte/store';
 import { coordinateP2pConnection, directCheckFailure, releaseP2pConnection } from '../lib/p2pSignaling';
 import { addSharingPeer, engineStatus, launchEngine, relayPeerFailure, removeSharingPeer, sharingPeerStatus, startRelay, stopEngine, stopRelay } from '../lib/platform';
 import { resolveStreamProfile, resolveStreamSize } from '../lib/streamProfile';
-import type { Device, LaunchEngineRequest, RuntimeStatus, SharingGroup, SharingMember, SharingPeerVideoStatus } from '../lib/types';
+import type { Device, LaunchEngineRequest, RuntimeStatus, SharingFriendInvite, SharingGroup, SharingMember, SharingPeerVideoStatus } from '../lib/types';
 import { connection } from './connection';
 import { diagnostics } from './diagnostics';
 import { host } from './host';
@@ -20,8 +20,10 @@ export interface SharingState {
   error: string | null;
   peerErrors: Record<string, string>;
   peerVideo: Record<string, SharingPeerVideoStatus>;
+  /** Friends invited to this computer's group (they are not in `devices`). */
+  friendInvites: SharingFriendInvite[];
 }
-const initial: SharingState = { groups: [], devices: [], ownGroup: null, busy: false, supported: false, paused: false, error: null, peerErrors: {}, peerVideo: {} };
+const initial: SharingState = { groups: [], devices: [], ownGroup: null, busy: false, supported: false, paused: false, error: null, peerErrors: {}, peerVideo: {}, friendInvites: [] };
 const message = (error: unknown) => error instanceof Error ? error.message : 'Unable to update screen sharing';
 
 export function createSharingStore() {
@@ -168,6 +170,10 @@ export function createSharingStore() {
       const own = groups.items.find((group) => group.hostDeviceId === hostId) ?? null;
       const previous = get(store).ownGroup;
       store.update((state) => ({ ...state, groups: groups.items, devices: devices.items, ownGroup: own, error: null }));
+      // An older server has no friend invitations; the group works without them.
+      const friendInvites = own ? await api.sharingFriendInvites(own.id).catch(() => get(store).friendInvites) : [];
+      if (epoch !== generation) return;
+      store.update((state) => ({ ...state, friendInvites }));
       if (previous && previous.id !== own?.id) await haltNative(previous.id);
       if (epoch !== generation || !own) return;
       if (own.id !== ownedGroupId || stoppedGroupId === own.id) {
@@ -300,6 +306,22 @@ export function createSharingStore() {
         store.update((state) => ({ ...state, ownGroup: group }));
       });
     },
+    async inviteFriend(friendId: string): Promise<void> {
+      await action(async () => {
+        const api = session.client(); const own = get(store).ownGroup;
+        if (!api || !own) throw new Error('Start a sharing group first');
+        const friendInvites = await api.inviteFriendToSharing(own.id, friendId);
+        store.update((state) => ({ ...state, friendInvites }));
+      });
+    },
+    async cancelFriend(inviteId: string): Promise<void> {
+      await action(async () => {
+        const api = session.client(); const own = get(store).ownGroup;
+        if (!api || !own) return;
+        const friendInvites = await api.cancelFriendSharingInvite(own.id, inviteId);
+        store.update((state) => ({ ...state, friendInvites }));
+      });
+    },
     async remove(member: SharingMember): Promise<void> {
       await action(async () => {
         const api = session.client(); const own = get(store).ownGroup;
@@ -319,7 +341,7 @@ export function createSharingStore() {
         const results = await Promise.allSettled([stopNative, api && own ? api.stopSharingGroup(own.id) : Promise.resolve()]);
         for (const result of results) if (result.status === 'rejected') throw result.reason;
         ownedGroupId = null;
-        store.update((state) => ({ ...state, ownGroup: null, groups: state.groups.filter((group) => group.id !== own?.id) }));
+        store.update((state) => ({ ...state, ownGroup: null, friendInvites: [], groups: state.groups.filter((group) => group.id !== own?.id) }));
       });
     },
     async respond(group: SharingGroup, member: SharingMember, accept: boolean): Promise<void> {

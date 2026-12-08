@@ -105,6 +105,18 @@ class MobileController extends ChangeNotifier {
   int unreadChat = 0;
   bool chatOpen = false;
 
+  /// The newest message from someone else, shown briefly over the picture
+  /// while the chat is closed. Tapping it opens the chat.
+  ChatMessage? chatPreview;
+  Timer? _previewTimer;
+  static const chatPreviewDuration = Duration(seconds: 6);
+
+  /// Group voice is offered in multi-viewer sharing sessions.
+  bool get voiceAvailable =>
+      phase == SessionPhase.streaming &&
+      active?['sharingId'] != null &&
+      capabilities['voice'] == true;
+
   /// The platform is showing the picture in a floating window.
   bool pictureInPicture = false;
   bool get chatAvailable =>
@@ -1118,6 +1130,11 @@ class MobileController extends ChangeNotifier {
     if (message == null) return;
     if (!chatOpen || _background) unreadChat++;
     if (_background) _notify(message.name, message.text);
+    if (!chatOpen && !_background) {
+      chatPreview = message;
+      _previewTimer?.cancel();
+      _previewTimer = Timer(chatPreviewDuration, dismissChatPreview);
+    }
     notifyListeners();
   }
 
@@ -1147,7 +1164,18 @@ class MobileController extends ChangeNotifier {
 
   void setChatOpen(bool open) {
     chatOpen = open;
-    if (open) unreadChat = 0;
+    if (open) {
+      unreadChat = 0;
+      _previewTimer?.cancel();
+      chatPreview = null;
+    }
+    notifyListeners();
+  }
+
+  void dismissChatPreview() {
+    _previewTimer?.cancel();
+    if (chatPreview == null || _disposed) return;
+    chatPreview = null;
     notifyListeners();
   }
 
@@ -1476,6 +1504,8 @@ class MobileController extends ChangeNotifier {
     telemetry = {};
     chat.clear();
     unreadChat = 0;
+    _previewTimer?.cancel();
+    chatPreview = null;
     _resumePending = false;
     _backgroundRecovery = false;
     _backgroundLimit?.cancel();
@@ -1627,6 +1657,7 @@ class MobileController extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _timer?.cancel();
+    _previewTimer?.cancel();
     _events?.cancel();
     _recoveryTimer?.cancel();
     _recoveryDeadline?.cancel();

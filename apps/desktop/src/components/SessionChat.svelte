@@ -8,13 +8,14 @@
   import { isTauriRuntime } from '../lib/platform';
   import { diagnostics } from '../stores/diagnostics';
 
-  let { kind, sessionId, selfName = '', names = {}, embedded = false, active = false, onunread }: { kind: CollabKind; sessionId?: string; selfName?: string; names?: Record<string, string>; embedded?: boolean; active?: boolean; onunread?: (count: number) => void } = $props();
+  let { kind, sessionId, selfName = '', names = {}, embedded = false, active = false, onunread, onmessage }: { kind: CollabKind; sessionId?: string; selfName?: string; names?: Record<string, string>; embedded?: boolean; active?: boolean; onunread?: (count: number) => void; onmessage?: (message: { name: string; text: string }) => void } = $props();
 
   let alive = false;
   const collab = createCollab({
     snapshot: collabSnapshot,
     post: collabPost,
     incoming: (message) => {
+      onmessage?.({ name: display(message), text: message.text });
       if (typeof document === 'undefined' || document.hasFocus()) return;
       void showChatAlert(display(message), message.text, $t('Sanser · New message'), () => alive).catch(() => undefined);
     }

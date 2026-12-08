@@ -698,7 +698,11 @@ pub(crate) async fn end_friend_sessions(
     Ok(())
 }
 
-async fn accepted_friend(state: &AppState, user_id: &str, id: &str) -> Result<String, AppError> {
+pub(super) async fn accepted_friend(
+    state: &AppState,
+    user_id: &str,
+    id: &str,
+) -> Result<String, AppError> {
     sqlx::query_scalar::<_, String>(
         "SELECT CASE WHEN requester_user_id = $2 THEN addressee_user_id ELSE requester_user_id END \
          FROM friendships WHERE id = $1 AND state = 'accepted' \

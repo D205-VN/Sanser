@@ -246,4 +246,84 @@ void main() {
     expect(f.c.chatOpen, false);
     await f.close();
   });
+
+  testWidgets(
+    'a new message shows a preview until the chat opens or it fades',
+    (tester) async {
+      final f = RecoveryFixture();
+      await f.open();
+      collab(f, '{"type":"chat","id":"p1","name":"Máy A","text":"Xem   giúp"}');
+      expect(f.c.chatPreview?.text, 'Xem   giúp');
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ChatPreviewBubble(
+              message: f.c.chatPreview!,
+              onOpen: () {},
+              onDismiss: f.c.dismissChatPreview,
+            ),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('Xem giúp'), findsOneWidget);
+      expect(find.text('Máy A'), findsOneWidget);
+      await tester.pump(MobileController.chatPreviewDuration);
+      expect(f.c.chatPreview, isNull);
+
+      collab(f, '{"type":"chat","id":"p2","name":"Máy A","text":"Lần hai"}');
+      expect(f.c.chatPreview, isNotNull);
+      f.c.setChatOpen(true);
+      expect(f.c.chatPreview, isNull);
+      collab(f, '{"type":"chat","id":"p3","name":"Máy A","text":"Đang mở"}');
+      expect(
+        f.c.chatPreview,
+        isNull,
+        reason: 'no preview while the chat is open',
+      );
+      f.c.setChatOpen(false);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await f.close();
+    },
+  );
+
+  testWidgets('the chat sheet joins and leaves group voice in sharing', (
+    tester,
+  ) async {
+    final f = RecoveryFixture();
+    await f.open();
+    f.native.events.add({
+      'state': 'frame',
+      'sessionId': 'session',
+      'engineAttempt': f.native.configs.last['engineAttempt'],
+      'collab': true,
+    });
+    expect(f.c.voiceAvailable, false);
+    f.c.active?['sharingId'] = 'group';
+    f.c.capabilities['voice'] = true;
+    expect(f.c.voiceAvailable, true);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: ChatSheet(controller: f.c)),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('Trò chuyện'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('voice-join')));
+    await tester.pump();
+    await tester.pump();
+    expect(f.c.voiceJoined, true);
+    expect(f.c.microphone, false);
+    await tester.tap(find.byKey(const ValueKey('voice-mic')));
+    await tester.pump();
+    await tester.pump();
+    expect(f.c.microphone, true);
+    await tester.tap(find.byKey(const ValueKey('voice-leave')));
+    await tester.pump();
+    await tester.pump();
+    expect(f.c.voiceJoined, false);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+    await f.close();
+  });
 }

@@ -77,12 +77,15 @@ pub struct NativeStartedRequest {
 
 pub async fn native_started(
     State(state): State<AppState>,
-    auth: AuthContext,
+    // Friends watching a sharing group report through their scoped token.
+    SessionAuth(auth): SessionAuth,
     Path(value): Path<String>,
     ApiJson(request): ApiJson<NativeStartedRequest>,
 ) -> Result<StatusCode, AppError> {
     let session = validate_uuid(&value, "sessionId")?;
     let device = validate_uuid(&request.device_id, "deviceId")?;
+    auth.require_session(&session)?;
+    auth.require_device(&device)?;
     let mut tx = state.pool.begin().await.map_err(AppError::from_db)?;
     // Use the same group lock as ready/retry, member removal and stop. A late
     // decoder report cannot mark a stopped or replaced generation as watching.

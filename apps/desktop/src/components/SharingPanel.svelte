@@ -3,12 +3,15 @@
   import { get } from 'svelte/store';
   import Icon from './Icon.svelte';
   import { sharingViewerCandidates } from '../lib/sharingInvitations';
-  import type { SharingMember } from '../lib/types';
+  import type { Friend, SharingMember } from '../lib/types';
+  import { session } from '../stores/session';
   import { host } from '../stores/host';
   import { presence } from '../stores/presence';
   import { sharing } from '../stores/sharing';
   import { diagnostics } from '../stores/diagnostics';
   let selected = $state('');
+  let selectedFriend = $state('');
+  let friends = $state<Friend[]>([]);
   let actionError = $state<string | null>(null);
   // Sharing errors are not shown on the host page; they are kept in Diagnostics.
   let loggedSharingError: string | null = null;
@@ -21,10 +24,33 @@
   const active = $derived(group?.members.filter((member) => member.state === 'invited' || member.state === 'accepted') ?? []);
   const ownComputer = $derived($sharing.devices.find((device) => device.id === $host.deviceId)?.computerId);
   const candidates = $derived(sharingViewerCandidates($sharing.devices, [$presence.deviceId, $host.deviceId], ownComputer, active.map((member) => member.viewerDeviceId)));
-  function name(id: string): string { return $sharing.devices.find((device) => device.id === id)?.name ?? $t('Computer {id}', { id: id.slice(0, 8) }); }
+  // Friends answer from their own account, so an invitation holds a place
+  // until they join or it is withdrawn.
+  const pendingFriends = $derived($sharing.friendInvites.filter((invite) => invite.state === 'invited'));
+  const reserved = $derived(active.length + pendingFriends.length);
+  const friendCandidates = $derived(friends.filter((friend) => friend.state === 'accepted' && !$sharing.friendInvites.some((invite) => invite.friendId === friend.id)));
+  const groupOpen = $derived(group !== null);
+  $effect(() => {
+    if (!groupOpen) return;
+    let stopped = false;
+    const load = async () => {
+      const client = session.client();
+      if (!client) return;
+      try { const overview = await client.friends(); if (!stopped) friends = overview.friends; } catch { /* the friend list is optional here */ }
+    };
+    void load();
+    const timer = window.setInterval(() => { void load(); }, 30_000);
+    return () => { stopped = true; window.clearInterval(timer); };
+  });
+  function name(id: string, memberId?: string): string {
+    const friend = memberId ? $sharing.friendInvites.find((invite) => invite.memberId === memberId) : undefined;
+    if (friend) return $t('{name} (friend)', { name: friend.name });
+    return $sharing.devices.find((device) => device.id === id)?.name ?? $t('Computer {id}', { id: id.slice(0, 8) });
+  }
   function viewerState(member: SharingMember): string {
     const error = $sharing.peerErrors[member.id];
     if (error) return error;
+    if (member.state === 'invited' && $sharing.friendInvites.some((invite) => invite.memberId === member.id)) return $t('Invitation sent · waiting for approval');
     if (member.state === 'invited') return $sharing.devices.find((device) => device.id === member.viewerDeviceId)?.online ? $t('Invitation sent · waiting for approval') : $t('Invited computer is offline. Remove this invitation and select its online registration.');
     const status = $sharing.peerVideo[member.id];
     if (status && !status.running) return $t('Connection stopped · remove this viewer and invite it again.');
@@ -37,6 +63,7 @@
     try { await operation(); }
     catch (error) { actionError = error instanceof Error ? error.message : $t('Unable to update sharing'); }
   }
+  async function inviteFriend(): Promise<void> { if (!get(host).online) { actionError = $t('Go online before inviting another computer'); return; } if (selectedFriend) await run(async () => { await sharing.inviteFriend(selectedFriend); selectedFriend = ''; }); }
   async function invite(): Promise<void> { if (!get(host).online) { actionError = $t('Go online before inviting another computer'); return; } if (selected) await run(async () => { await sharing.invite(selected); selected = ''; }); }
 </script>
 
@@ -48,14 +75,17 @@
   {#if !$sharing.supported}
     <div class="notice">{$t($sharing.error ?? '') || $t('Checking sharing support…')} <button class="button small" onclick={() => run(() => sharing.refresh())}>{$t('Check again')}</button></div>
   {:else if !group}
-    <div class="button-row"><button class="button primary" disabled={!$host.online || $sharing.busy || $host.engineRunning || $host.launchingSessionId !== null} onclick={() => run(() => sharing.create())}>{$t('Start sharing')}</button><span class="muted">{$host.online ? $t('Only computers in your account can be invited.') : $t('Go online first.')}</span></div>
+    <div class="button-row"><button class="button primary" disabled={!$host.online || $sharing.busy || $host.engineRunning || $host.launchingSessionId !== null} onclick={() => run(() => sharing.create())}>{$t('Start sharing')}</button><span class="muted">{$host.online ? $t('Invite your own computers or your friends.') : $t('Go online first.')}</span></div>
   {:else}
     {#if $sharing.paused}<div class="notice">{$t('This sharing group is paused on this computer. Stop sharing and start a new group to resume.')}</div>{/if}
-    <p class="sharing-count" role="status">{$t('{watching} watching · {reserved}/{max} places reserved', { watching: $sharing.paused ? 0 : active.filter((member) => member.startedAt !== undefined && member.state === 'accepted' && (!$sharing.peerVideo[member.id] || ($sharing.peerVideo[member.id]?.videoState === 'active' && $sharing.peerVideo[member.id]?.ready && $sharing.peerVideo[member.id]?.running))).length, reserved: active.length, max: group.maxViewers })}</p>
+    <p class="sharing-count" role="status">{$t('{watching} watching · {reserved}/{max} places reserved', { watching: $sharing.paused ? 0 : active.filter((member) => member.startedAt !== undefined && member.state === 'accepted' && (!$sharing.peerVideo[member.id] || ($sharing.peerVideo[member.id]?.videoState === 'active' && $sharing.peerVideo[member.id]?.ready && $sharing.peerVideo[member.id]?.running))).length, reserved, max: group.maxViewers })}</p>
     {#each active as member (member.id)}
-      <div class="viewer-row"><div><strong>{name(member.viewerDeviceId)}</strong><p role="status">{viewerState(member)}</p></div><button class="button small danger" disabled={$sharing.busy} onclick={() => run(() => sharing.remove(member))}>{$t('Remove')}</button></div>
+      <div class="viewer-row"><div><strong>{name(member.viewerDeviceId, member.id)}</strong><p role="status">{viewerState(member)}</p></div><button class="button small danger" disabled={$sharing.busy} onclick={() => run(() => sharing.remove(member))}>{$t('Remove')}</button></div>
     {/each}
-    {#if active.length < group.maxViewers}
+    {#each pendingFriends as invite (invite.id)}
+      <div class="viewer-row"><div><strong>{$t('{name} (friend)', { name: invite.name })}</strong><p role="status">{$t('Invitation sent · waiting for your friend to join')}</p></div><button class="button small" disabled={$sharing.busy} onclick={() => run(() => sharing.cancelFriend(invite.id))}>{$t('Withdraw')}</button></div>
+    {/each}
+    {#if reserved < group.maxViewers}
       <div class="invite-row">
         <label for="sharing-viewer">{$t('Invite a computer')}</label>
         <select class="select" id="sharing-viewer" bind:value={selected} disabled={$sharing.busy || candidates.length === 0}>
@@ -65,6 +95,15 @@
         <button class="button primary" disabled={!selected || $sharing.busy} onclick={invite}>{$t('Invite')}</button>
       </div>
       {#if candidates.length === 0}<p class="muted">{$t('Open Sanser and sign in on the other computer. Only online viewers can receive a new invitation.')}</p>{/if}
+      <div class="invite-row">
+        <label for="sharing-friend">{$t('Invite a friend')}</label>
+        <select class="select" id="sharing-friend" bind:value={selectedFriend} disabled={$sharing.busy || friendCandidates.length === 0}>
+          <option value="">{friendCandidates.length === 0 ? $t('No friends to invite') : $t('Choose a friend…')}</option>
+          {#each friendCandidates as friend (friend.id)}<option value={friend.id}>{friend.name}</option>{/each}
+        </select>
+        <button class="button primary" disabled={!selectedFriend || $sharing.busy} onclick={inviteFriend}>{$t('Invite')}</button>
+      </div>
+      <p class="muted">{$t('Your friend chooses which of their computers to watch on. They see only this screen, never your account.')}</p>
     {/if}
   {/if}
 </article>

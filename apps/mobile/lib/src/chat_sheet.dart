@@ -3,9 +3,11 @@ import 'package:flutter/material.dart';
 import 'chat.dart';
 import 'controller.dart';
 import 'design_tokens.dart';
+import 'theme.dart';
 
-/// In-session chat with the computer (and, in sharing sessions, the other
-/// viewers). Text only; nothing is saved after the session ends.
+/// Chat and group voice in one sheet: chat with the computer (and, in
+/// sharing sessions, the other viewers), and join the group's voice there.
+/// Text only; nothing is saved after the session ends.
 class ChatSheet extends StatefulWidget {
   final MobileController controller;
   const ChatSheet({super.key, required this.controller});
@@ -101,7 +103,7 @@ class _ChatSheetState extends State<ChatSheet> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Chat',
+                          'Trò chuyện',
                           style: TextStyle(
                             fontWeight: FontWeight.w700,
                             fontSize: 18,
@@ -119,32 +121,35 @@ class _ChatSheetState extends State<ChatSheet> {
                   ),
                   IconButton(
                     key: const ValueKey('chat-close'),
-                    tooltip: 'Đóng chat',
+                    tooltip: 'Đóng trò chuyện',
                     onPressed: () => Navigator.of(context).maybePop(),
                     icon: const Icon(Icons.close_rounded),
                   ),
                 ],
               ),
             ),
+            if (c.voiceAvailable) _VoiceBar(controller: c),
             const Divider(height: 1),
             Expanded(
               child: messages.isEmpty
-                  ? const Center(
+                  ? Center(
                       child: Padding(
-                        padding: EdgeInsets.all(24),
+                        padding: const EdgeInsets.all(24),
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Icon(
+                            const Icon(
                               Icons.forum_outlined,
                               size: 40,
                               color: SanserTokens.mutedLow,
                             ),
-                            SizedBox(height: 12),
+                            const SizedBox(height: 12),
                             Text(
-                              'Chưa có tin nhắn.\nNhắn gì đó cho máy tính bên kia.',
+                              c.chatAvailable
+                                  ? 'Chưa có tin nhắn.\nNhắn gì đó cho máy tính bên kia.'
+                                  : 'Kết nối này chưa hỗ trợ chat (cần kiểu kết nối mới SNV2 ở cả hai máy).',
                               textAlign: TextAlign.center,
-                              style: TextStyle(
+                              style: const TextStyle(
                                 color: SanserTokens.muted,
                                 fontSize: 15,
                                 height: 1.4,
@@ -321,6 +326,192 @@ class _Bubble extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Join or leave the sharing group's voice, and switch the microphone.
+class _VoiceBar extends StatefulWidget {
+  final MobileController controller;
+  const _VoiceBar({required this.controller});
+  @override
+  State<_VoiceBar> createState() => _VoiceBarState();
+}
+
+class _VoiceBarState extends State<_VoiceBar> {
+  bool busy = false;
+  MobileController get c => widget.controller;
+
+  Future<void> _run(Future<void> Function() action) async {
+    if (busy) return;
+    setState(() => busy = true);
+    try {
+      await action();
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final joined = c.voiceJoined;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
+        decoration: BoxDecoration(
+          color: sanserGlass,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: sanserGlassBorder),
+        ),
+        child: Row(
+          children: [
+            Icon(
+              joined ? Icons.headset_mic_rounded : Icons.headset_off_rounded,
+              color: joined ? SanserTokens.success : SanserTokens.muted,
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    joined ? 'Đang trong voice' : 'Voice nhóm',
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  Text(
+                    joined
+                        ? (c.microphone ? 'Mic đang bật' : 'Mic đang tắt')
+                        : 'Nói chuyện với những người đang xem',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: SanserTokens.muted,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (joined)
+              IconButton(
+                key: const ValueKey('voice-mic'),
+                tooltip: c.microphone ? 'Tắt mic' : 'Bật mic',
+                onPressed: busy
+                    ? null
+                    : () => _run(() => c.setVoice(mic: !c.microphone)),
+                icon: Icon(c.microphone ? Icons.mic : Icons.mic_off),
+              ),
+            const SizedBox(width: 4),
+            joined
+                ? OutlinedButton(
+                    key: const ValueKey('voice-leave'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: SanserTokens.danger,
+                    ),
+                    onPressed: busy
+                        ? null
+                        : () => _run(() => c.setVoice(joined: false)),
+                    child: const Text('Rời'),
+                  )
+                : FilledButton(
+                    key: const ValueKey('voice-join'),
+                    onPressed: busy
+                        ? null
+                        : () =>
+                              _run(() => c.setVoice(joined: true, mic: false)),
+                    child: const Text('Vào voice'),
+                  ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A new message shown over the picture while the chat is closed.
+class ChatPreviewBubble extends StatelessWidget {
+  final ChatMessage message;
+  final VoidCallback onOpen, onDismiss;
+  const ChatPreviewBubble({
+    super.key,
+    required this.message,
+    required this.onOpen,
+    required this.onDismiss,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final text = message.text.replaceAll(RegExp(r'\s+'), ' ').trim();
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      duration: const Duration(milliseconds: 280),
+      curve: Curves.easeOutBack,
+      builder: (context, value, child) => Opacity(
+        opacity: value.clamp(0, 1),
+        child: Transform.translate(
+          offset: Offset(0, (1 - value) * -12),
+          child: child,
+        ),
+      ),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 420),
+        child: Material(
+          color: sanserGlassStrong,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+            side: const BorderSide(color: sanserGlassBorder),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Semantics(
+            button: true,
+            label: 'Tin nhắn mới từ ${message.name}. Mở trò chuyện.',
+            excludeSemantics: true,
+            child: InkWell(
+              onTap: onOpen,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(14, 10, 4, 10),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.chat_bubble_rounded,
+                      size: 20,
+                      color: SanserTokens.accent,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            message.name,
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                              color: SanserTokens.accent,
+                            ),
+                          ),
+                          Text(
+                            text,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 14, height: 1.35),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Ẩn',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: onDismiss,
+                      icon: const Icon(Icons.close_rounded, size: 18),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }

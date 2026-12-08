@@ -8,6 +8,7 @@
   import { presence } from '../stores/presence';
   import { session } from '../stores/session';
   import ActiveSession from './ActiveSession.svelte';
+  import CommsDock from '../components/CommsDock.svelte';
 
   let { runtime }: { runtime: RuntimeStatus } = $props();
   let leaving = $state(false);
@@ -60,6 +61,8 @@
       <ActiveSession {runtime} navigate={() => undefined} />
     {/if}
   </main>
+  <!-- Chat and group voice also work on a friend's computer. -->
+  <CommsDock />
 </div>
 
 <style>

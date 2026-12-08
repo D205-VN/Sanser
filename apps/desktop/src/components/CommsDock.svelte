@@ -16,6 +16,21 @@
   let open = $state(false);
   let unread = $state(0);
   let voiceState = $state({ joined: false, capture: false });
+  // The newest message from someone else, shown briefly beside the button
+  // while the panel is closed. Click it to open the conversation.
+  let preview = $state<{ id: number; name: string; text: string } | null>(null);
+  let previewTimer: ReturnType<typeof setTimeout> | undefined;
+  let previewId = 0;
+  const PREVIEW_MS = 6_000;
+  function showPreview(message: { name: string; text: string }): void {
+    if (open) return;
+    clearTimeout(previewTimer);
+    preview = { id: ++previewId, name: message.name, text: message.text.replace(/\s+/g, ' ').trim() };
+    previewTimer = setTimeout(() => { preview = null; }, PREVIEW_MS);
+  }
+  function hidePreview(): void { clearTimeout(previewTimer); preview = null; }
+  $effect(() => { if (open) hidePreview(); });
+  $effect(() => () => clearTimeout(previewTimer));
 
   function deviceName(id: string | null | undefined): string {
     return (id && $sharing.devices.find((device) => device.id === id)?.name) || '';
@@ -34,10 +49,13 @@
   const group = $derived($sharing.ownGroup);
   const groupNames = $derived(Object.fromEntries((group?.members ?? [])
     .filter((member) => member.state === 'invited' || member.state === 'accepted')
-    .map((member) => [member.id, deviceName(member.viewerDeviceId) || $t('Computer {id}', { id: member.viewerDeviceId.slice(0, 8) })])));
+    .map((member) => {
+      const friend = $sharing.friendInvites.find((invite) => invite.memberId === member.id);
+      return [member.id, friend ? $t('{name} (friend)', { name: friend.name }) : deviceName(member.viewerDeviceId) || $t('Computer {id}', { id: member.viewerDeviceId.slice(0, 8) })];
+    })));
 
   const available = $derived(client !== null || hostSession !== null || group !== null);
-  $effect(() => { if (!available) { unread = 0; voiceState = { joined: false, capture: false }; } });
+  $effect(() => { if (!available) { unread = 0; voiceState = { joined: false, capture: false }; hidePreview(); } });
   function keydown(event: KeyboardEvent): void { if (event.key === 'Escape' && open) open = false; }
 </script>
 
@@ -51,6 +69,14 @@
     </span>
   </button>
 
+  {#if preview && !open}
+    {#key preview.id}
+      <button class="comms-preview" onclick={() => { open = true; }} aria-label={$t('New message from {name}. Open chat.', { name: preview.name })}>
+        <strong>{preview.name}</strong><span>{preview.text}</span>
+      </button>
+    {/key}
+  {/if}
+
   <section id="comms-panel" class="comms-panel" class:open aria-label={$t('Chat & voice')} aria-hidden={!open} inert={!open}>
     <header class="comms-header"><strong>{$t('Chat & voice')}</strong>
       <button class="comms-close" aria-label={$t('Hide chat and voice')} onclick={() => { open = false; }}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg></button>
@@ -61,16 +87,17 @@
       {:else if client}
         {#key client.id}
           {#if client.sharingId}<GroupVoice kind="client" sharingId={client.sharingId} sessionId={client.id} onstatus={(status) => { voiceState = status; }} />{/if}
-          {#if client.chat}<SessionChat kind="client" sessionId={client.id} selfName={deviceName($presence.deviceId)} embedded active={open} onunread={(count) => { unread = count; }} />{/if}
+          {#if !client.chat}<p class="comms-empty">{$t('Chat needs the newer connection type (SNV2) on both computers. This connection uses the older one, so chat is not available here.')}</p>{/if}
+          {#if client.chat}<SessionChat kind="client" sessionId={client.id} selfName={deviceName($presence.deviceId)} embedded active={open} onunread={(count) => { unread = count; }} onmessage={showPreview} />{/if}
         {/key}
       {:else if group}
         {#key group.id}
           <GroupVoice kind="host" sharingId={group.id} onstatus={(status) => { voiceState = status; }} />
-          {#if !$sharing.paused}<SessionChat kind="host" selfName={deviceName($hostStore.deviceId)} names={groupNames} embedded active={open} onunread={(count) => { unread = count; }} />{/if}
+          {#if !$sharing.paused}<SessionChat kind="host" selfName={deviceName($hostStore.deviceId)} names={groupNames} embedded active={open} onunread={(count) => { unread = count; }} onmessage={showPreview} />{/if}
         {/key}
       {:else if hostSession}
         {#key hostSession.id}
-          <SessionChat kind="host" names={{ '-': $t('Client {id}', { id: hostSession.requesterDeviceId.slice(0, 8) }) }} embedded active={open} onunread={(count) => { unread = count; }} />
+          <SessionChat kind="host" names={{ '-': $t('Client {id}', { id: hostSession.requesterDeviceId.slice(0, 8) }) }} embedded active={open} onunread={(count) => { unread = count; }} onmessage={showPreview} />
         {/key}
       {/if}
     </div>
@@ -117,5 +144,15 @@
   .comms-body { overflow-y: auto; padding: 0 14px 14px; display: grid; gap: 12px; }
   .comms-body :global(.group-voice) { margin-top: 0; padding: 14px; border-radius: 18px; background: var(--layer-option, var(--sn-background)); }
   .comms-body :global(.messages) { max-height: 260px; }
-  @media (prefers-reduced-motion: reduce) { .comms-panel, .comms-toggle { transition: none; } }
+  .comms-preview {
+    position: fixed; z-index: 26; right: 24px; bottom: 176px; width: min(320px, calc(100vw - 48px)); display: grid; gap: 3px; padding: 12px 16px;
+    border-radius: 20px 20px 6px 20px; border: 1px solid var(--glass-border, var(--border)); color: var(--text); text-align: left; font: inherit; cursor: pointer;
+    background: var(--glass-strong, var(--surface)); box-shadow: var(--glass-shadow, 0 18px 40px -20px rgba(0, 0, 0, .55));
+    backdrop-filter: blur(22px) saturate(1.3); -webkit-backdrop-filter: blur(22px) saturate(1.3);
+    transform-origin: 95% 100%; animation: comms-preview-in .35s cubic-bezier(.3, 1.35, .45, 1);
+  }
+  .comms-preview strong { font-size: 12.5px; color: var(--accent); }
+  .comms-preview span { font-size: 13.5px; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+  @keyframes comms-preview-in { from { opacity: 0; transform: translateY(10px) scale(.94); } }
+  @media (prefers-reduced-motion: reduce) { .comms-panel, .comms-toggle { transition: none; } .comms-preview { animation: none; } }
 </style>

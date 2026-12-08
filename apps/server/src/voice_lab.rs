@@ -22,7 +22,7 @@ pub mod gateway;
 pub use administration::{close_retired_rooms, prune_closed_rooms, spawn_room_closer};
 
 use crate::{
-    auth::AuthContext,
+    auth::{AuthContext, SessionAuth},
     config::ConfigError,
     error::{ApiJson, AppError},
     state::AppState,
@@ -246,7 +246,8 @@ pub async fn capabilities(
 
 pub async fn credentials(
     State(state): State<AppState>,
-    auth: AuthContext,
+    // A friend watching through a scoped token may join as its own device.
+    SessionAuth(auth): SessionAuth,
     Path(group): Path<String>,
     ApiJson(request): ApiJson<CredentialRequest>,
 ) -> Result<Response, AppError> {
@@ -261,6 +262,7 @@ pub async fn credentials(
     let device = Uuid::parse_str(&request.device_id)
         .map_err(|_| AppError::Validation("device UUID is required".into()))?
         .to_string();
+    auth.require_device(&device)?;
     if !state
         .voice_lab_limiter
         .check(format!("{}:{device}", auth.user_id))
@@ -476,12 +478,12 @@ mod tests {
         let state = AppState::new(config, pool);
         let result = credentials(
             State(state),
-            AuthContext {
+            SessionAuth(AuthContext {
                 user_id: "u".into(),
                 auth_session_id: "s".into(),
                 access_digest: "d".into(),
                 guest: None,
-            },
+            }),
             Path(Uuid::new_v4().to_string()),
             ApiJson(CredentialRequest {
                 device_id: Uuid::new_v4().to_string(),

@@ -2213,6 +2213,296 @@ async fn sharing_capacity_consent_ownership_and_stop_are_transactional() {
     server.close().await;
 }
 
+async fn register_online_device(
+    server: &TestServer,
+    access: &str,
+    role: &str,
+    name: &str,
+) -> String {
+    let id = Uuid::new_v4().to_string();
+    let (status, body, _) = server.request(Method::POST, "/api/v2/devices/register", Some(json!({
+        "id":id,"name":name,"computerId":Uuid::new_v4().to_string(),
+        "deviceRole":role,"platform":if role == "host" {"windows-x86_64"} else {"macos-aarch64"},
+        "sanserVersion":"2.1.22","crossPlatform":true,"nativeTransport":true,"codecs":["h264"],"routeAddress":"192.168.1.30"
+    })),Some(access)).await;
+    assert!(status.is_success(), "{body}");
+    let (status, body, _) = server
+        .request(
+            Method::POST,
+            "/api/v2/devices/heartbeat",
+            Some(json!({"deviceId":id,"streaming":false})),
+            Some(access),
+        )
+        .await;
+    assert!(status.is_success(), "{body}");
+    id
+}
+
+#[tokio::test]
+#[ignore = "requires a dedicated TEST_DATABASE_URL; run explicitly with --ignored"]
+async fn friends_join_a_sharing_group_through_a_scoped_seat() {
+    let server = TestServer::new().await.expect("test server");
+    let owner = server.register("friend-sharing-owner@example.test").await;
+    let owner_access = owner["accessToken"].as_str().expect("owner token");
+    let friend = server.register("friend-sharing-friend@example.test").await;
+    let friend_access = friend["accessToken"].as_str().expect("friend token");
+    let stranger = server
+        .register("friend-sharing-stranger@example.test")
+        .await;
+    let stranger_access = stranger["accessToken"].as_str().expect("stranger token");
+    let host = register_online_device(&server, owner_access, "host", "Office PC").await;
+    let viewer = register_online_device(&server, friend_access, "client", "Friend laptop").await;
+
+    // Become friends.
+    let (_, overview, _) = server
+        .request(Method::GET, "/api/v2/friends", None, Some(owner_access))
+        .await;
+    let code = overview["code"].as_str().expect("friend code").to_owned();
+    let (status, body, _) = server
+        .request(
+            Method::POST,
+            "/api/v2/friends",
+            Some(json!({"code":code})),
+            Some(friend_access),
+        )
+        .await;
+    assert!(status.is_success(), "{body}");
+    let (_, overview, _) = server
+        .request(Method::GET, "/api/v2/friends", None, Some(owner_access))
+        .await;
+    let friendship = overview["friends"][0]["id"]
+        .as_str()
+        .expect("friendship")
+        .to_owned();
+    let (status, body, _) = server
+        .request(
+            Method::POST,
+            &format!("/api/v2/friends/{friendship}/accept"),
+            None,
+            Some(owner_access),
+        )
+        .await;
+    assert!(status.is_success(), "{body}");
+
+    let (status, group, _) = server
+        .request(
+            Method::POST,
+            "/api/v2/sharing",
+            Some(json!({"hostDeviceId":host})),
+            Some(owner_access),
+        )
+        .await;
+    assert!(status.is_success(), "{group}");
+    let sharing = group["id"].as_str().expect("sharing").to_owned();
+    let friends_path = format!("/api/v2/sharing/{sharing}/friends");
+
+    // Only the owner invites, and only a friend.
+    let (status, _, _) = server
+        .request(
+            Method::POST,
+            &friends_path,
+            Some(json!({"friendId":friendship})),
+            Some(stranger_access),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, invites, _) = server
+        .request(
+            Method::POST,
+            &friends_path,
+            Some(json!({"friendId":friendship})),
+            Some(owner_access),
+        )
+        .await;
+    assert!(status.is_success(), "{invites}");
+    assert_eq!(invites[0]["state"], "invited");
+    let (status, _, _) = server
+        .request(
+            Method::POST,
+            &friends_path,
+            Some(json!({"friendId":friendship})),
+            Some(owner_access),
+        )
+        .await;
+    assert_eq!(
+        status,
+        StatusCode::CONFLICT,
+        "one open invitation per friend"
+    );
+
+    let (_, incoming, _) = server
+        .request(
+            Method::GET,
+            "/api/v2/friends/sharing-invitations",
+            None,
+            Some(friend_access),
+        )
+        .await;
+    assert_eq!(incoming.as_array().expect("list").len(), 1, "{incoming}");
+    assert_eq!(incoming[0]["hostName"], "Office PC");
+    let invite = incoming[0]["id"].as_str().expect("invite").to_owned();
+    let (_, nothing, _) = server
+        .request(
+            Method::GET,
+            "/api/v2/friends/sharing-invitations",
+            None,
+            Some(stranger_access),
+        )
+        .await;
+    assert_eq!(nothing.as_array().expect("list").len(), 0);
+
+    // The stranger cannot answer it.
+    let respond = format!("/api/v2/friends/sharing-invitations/{invite}/respond");
+    let (status, _, _) = server
+        .request(
+            Method::POST,
+            &respond,
+            Some(json!({"accept":false})),
+            Some(stranger_access),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    let (status, joined, _) = server
+        .request(
+            Method::POST,
+            &respond,
+            Some(json!({"accept":true,"requesterDeviceId":viewer})),
+            Some(friend_access),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{joined}");
+    let token = joined["accessToken"]
+        .as_str()
+        .expect("scoped token")
+        .to_owned();
+    let session_id = joined["session"]["id"]
+        .as_str()
+        .expect("session")
+        .to_owned();
+    assert_eq!(joined["session"]["state"], "accepted");
+    assert_eq!(joined["session"]["accessMode"], "view-only");
+    assert_eq!(joined["session"]["sharingId"], sharing.as_str());
+
+    // The scoped token reaches its own session, nothing else of the account.
+    let (status, _, _) = server
+        .request(
+            Method::GET,
+            &format!("/api/v2/sessions/{session_id}"),
+            None,
+            Some(&token),
+        )
+        .await;
+    assert!(status.is_success());
+    let (status, _, _) = server
+        .request(
+            Method::GET,
+            &format!("/api/v2/sharing/{sharing}"),
+            None,
+            Some(&token),
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    let (_, group, _) = server
+        .request(
+            Method::GET,
+            &format!("/api/v2/sharing/{sharing}"),
+            None,
+            Some(owner_access),
+        )
+        .await;
+    assert_eq!(group["state"], "active");
+    let member = group["members"]
+        .as_array()
+        .expect("members")
+        .iter()
+        .find(|member| member["sessionId"] == session_id.as_str())
+        .expect("friend seat")
+        .clone();
+    assert_eq!(member["state"], "accepted");
+    let (_, invites, _) = server
+        .request(Method::GET, &friends_path, None, Some(owner_access))
+        .await;
+    assert_eq!(invites[0]["state"], "accepted");
+    assert_eq!(invites[0]["memberId"], member["id"]);
+
+    // Removing the seat ends it; the friend may then be invited again and decline.
+    let member_id = member["id"].as_str().expect("member");
+    let (status, _, _) = server
+        .request(
+            Method::POST,
+            &format!("/api/v2/sharing/{sharing}/members/{member_id}/remove"),
+            None,
+            Some(owner_access),
+        )
+        .await;
+    assert!(status.is_success());
+    let (_, invites, _) = server
+        .request(Method::GET, &friends_path, None, Some(owner_access))
+        .await;
+    assert_eq!(invites.as_array().expect("list").len(), 0, "{invites}");
+    let (status, invites, _) = server
+        .request(
+            Method::POST,
+            &friends_path,
+            Some(json!({"friendId":friendship})),
+            Some(owner_access),
+        )
+        .await;
+    assert!(status.is_success(), "{invites}");
+    let (_, incoming, _) = server
+        .request(
+            Method::GET,
+            "/api/v2/friends/sharing-invitations",
+            None,
+            Some(friend_access),
+        )
+        .await;
+    let again = incoming[0]["id"].as_str().expect("second invite");
+    let (status, _, _) = server
+        .request(
+            Method::POST,
+            &format!("/api/v2/friends/sharing-invitations/{again}/respond"),
+            Some(json!({"accept":false})),
+            Some(friend_access),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, invites, _) = server
+        .request(Method::GET, &friends_path, None, Some(owner_access))
+        .await;
+    assert_eq!(invites.as_array().expect("list").len(), 0);
+
+    // A stopped group's invitations are gone.
+    server
+        .request(
+            Method::POST,
+            &friends_path,
+            Some(json!({"friendId":friendship})),
+            Some(owner_access),
+        )
+        .await;
+    server
+        .request(
+            Method::POST,
+            &format!("/api/v2/sharing/{sharing}/stop"),
+            None,
+            Some(owner_access),
+        )
+        .await;
+    let (_, incoming, _) = server
+        .request(
+            Method::GET,
+            "/api/v2/friends/sharing-invitations",
+            None,
+            Some(friend_access),
+        )
+        .await;
+    assert_eq!(incoming.as_array().expect("list").len(), 0);
+    server.close().await;
+}
+
 #[tokio::test]
 #[ignore = "requires a dedicated TEST_DATABASE_URL; run explicitly with --ignored"]
 async fn voice_gateway_denies_cached_admission_after_offline_logout_and_stop() {

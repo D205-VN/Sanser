@@ -947,6 +947,7 @@ export const VI: Record<string, string> = {
   "Viewer": "Người xem",
   "{name} (host)": "{name} (máy chủ)",
   "Chat and voice start when a session begins: connect to a computer, or let one connect to this computer.": "Trò chuyện và voice bắt đầu khi có phiên: kết nối tới một máy, hoặc cho máy khác kết nối vào máy này.",
+  "Chat needs the newer connection type (SNV2) on both computers. This connection uses the older one, so chat is not available here.": "Chat cần kiểu kết nối mới (SNV2) trên cả hai máy. Kết nối này dùng kiểu cũ nên chưa chat được.",
   "Chat & voice": "Trò chuyện",
   "Chat": "Chat",
   "In voice": "Đang trong voice",

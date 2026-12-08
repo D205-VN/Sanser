@@ -122,6 +122,14 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route("/api/v2/friends/code", post(routes::friends::new_code))
         .route("/api/v2/friends/connect", post(routes::friends::connect))
+        .route(
+            "/api/v2/friends/sharing-invitations",
+            get(routes::friend_sharing::incoming),
+        )
+        .route(
+            "/api/v2/friends/sharing-invitations/{id}/respond",
+            post(routes::friend_sharing::respond),
+        )
         .route("/api/v2/friends/{id}", delete(routes::friends::remove))
         .route("/api/v2/friends/{id}/accept", post(routes::friends::accept))
         .route(
@@ -212,6 +220,14 @@ pub fn build_router(state: AppState) -> Router {
             post(voice_lab::credentials),
         )
         .route("/api/v2/sharing/{id}/invite", post(routes::sharing::invite))
+        .route(
+            "/api/v2/sharing/{id}/friends",
+            get(routes::friend_sharing::list_for_group).post(routes::friend_sharing::invite),
+        )
+        .route(
+            "/api/v2/sharing/{id}/friends/{invite}/cancel",
+            post(routes::friend_sharing::cancel),
+        )
         .route(
             "/api/v2/sharing/{id}/members/{member}/respond",
             post(routes::sharing::respond),

@@ -61,7 +61,7 @@ fn limit(value: i16) -> Result<i16, AppError> {
         ))
     }
 }
-fn ensure_role(device: &crate::models::Device, role: &str) -> Result<(), AppError> {
+pub(super) fn ensure_role(device: &crate::models::Device, role: &str) -> Result<(), AppError> {
     if device.device_role == role
         && device.native_transport
         && device.cross_platform
@@ -77,7 +77,7 @@ fn ensure_role(device: &crate::models::Device, role: &str) -> Result<(), AppErro
 
 // Keep the original mobile preview on its supported relay path. New mobile
 // versions use the shared Direct core; routing remains independent per viewer.
-fn viewer_network_mode(
+pub(super) fn viewer_network_mode(
     mode: NetworkMode,
     platform: &str,
     version: &str,
@@ -434,7 +434,11 @@ pub async fn stop(
     .await?;
     Ok(Json(fetch(&state, &auth.user_id, &sharing_id).await?))
 }
-async fn fetch(state: &AppState, user: &str, value: &str) -> Result<SharingGroup, AppError> {
+pub(super) async fn fetch(
+    state: &AppState,
+    user: &str,
+    value: &str,
+) -> Result<SharingGroup, AppError> {
     let row = sqlx::query("SELECT * FROM sharing_groups WHERE id=$1 AND user_id=$2")
         .bind(value)
         .bind(user)

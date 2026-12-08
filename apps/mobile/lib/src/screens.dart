@@ -1387,12 +1387,18 @@ class _RemoteSessionState extends State<RemoteSession>
       SessionActionGrid(
         children: [
           SessionActionButton(
-            icon: c.unreadChat > 0
+            icon: c.voiceJoined
+                ? Icons.headset_mic_rounded
+                : c.unreadChat > 0
                 ? Icons.mark_chat_unread_outlined
                 : Icons.chat_bubble_outline_rounded,
-            label: c.unreadChat > 0 ? 'Chat (${c.unreadChat})' : 'Chat',
-            selected: c.unreadChat > 0,
-            onPressed: streamReady && c.chatAvailable ? _chat : null,
+            label: c.unreadChat > 0
+                ? 'Trò chuyện (${c.unreadChat})'
+                : 'Trò chuyện',
+            selected: c.unreadChat > 0 || c.voiceJoined,
+            onPressed: streamReady && (c.chatAvailable || c.voiceAvailable)
+                ? _chat
+                : null,
           ),
           if (c.capabilities['audio'] == true)
             SessionActionButton(
@@ -1665,26 +1671,6 @@ class _RemoteSessionState extends State<RemoteSession>
           ),
         ),
       if (c.error != null) ErrorNote(c.error!),
-      if (c.active?['sharingId'] != null && c.capabilities['voice'] == true)
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            IconButton(
-              tooltip: c.voiceJoined ? 'Rời voice' : 'Tham gia voice',
-              onPressed: !streamReady
-                  ? null
-                  : () => c.setVoice(joined: !c.voiceJoined, mic: false),
-              icon: Icon(c.voiceJoined ? Icons.headset_mic : Icons.headset_off),
-            ),
-            IconButton(
-              tooltip: c.microphone ? 'Tắt mic' : 'Bật mic',
-              onPressed: !streamReady || !c.voiceJoined
-                  ? null
-                  : () => c.setVoice(mic: !c.microphone),
-              icon: Icon(c.microphone ? Icons.mic : Icons.mic_off),
-            ),
-          ],
-        ),
     ],
   );
   Widget get _video => defaultTargetPlatform == TargetPlatform.android
@@ -1857,6 +1843,20 @@ class _RemoteSessionState extends State<RemoteSession>
                           child: const Text('Hủy kết nối'),
                         ),
                       ],
+                    ),
+                  ),
+                ),
+              if (c.chatPreview case final message?)
+                Positioned(
+                  top: MediaQuery.paddingOf(context).top + 12,
+                  left: 16,
+                  right: 16,
+                  child: Center(
+                    child: ChatPreviewBubble(
+                      key: ValueKey('chat-preview:${message.id}'),
+                      message: message,
+                      onOpen: _chat,
+                      onDismiss: c.dismissChatPreview,
                     ),
                   ),
                 ),
