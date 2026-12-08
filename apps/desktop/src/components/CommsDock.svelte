@@ -4,7 +4,8 @@
   import GroupVoice from './GroupVoice.svelte';
   import SessionChat from './SessionChat.svelte';
   import { connection } from '../stores/connection';
-  import { host } from '../stores/host';
+  // `$host` is also a Svelte 5 rune name, so ESLint would not see a `$host` store read.
+  import { host as hostStore } from '../stores/host';
   import { presence } from '../stores/presence';
   import { sharing } from '../stores/sharing';
   import type { ConnectionSession } from '../lib/types';
@@ -27,7 +28,7 @@
   });
   // Host side: one viewer connected directly, outside a sharing group.
   const hostSession: ConnectionSession | null = $derived(
-    $host.engineRunning && !$host.sharingActive ? (($host.sessions as ConnectionSession[]).find((item) => item.status === 'accepted') ?? null) : null
+    $hostStore.engineRunning && !$hostStore.sharingActive ? ($hostStore.sessions.find((item) => item.status === 'accepted') ?? null) : null
   );
   // Host side: this computer's sharing group with several viewers.
   const group = $derived($sharing.ownGroup);
@@ -65,7 +66,7 @@
       {:else if group}
         {#key group.id}
           <GroupVoice kind="host" sharingId={group.id} onstatus={(status) => { voiceState = status; }} />
-          {#if !$sharing.paused}<SessionChat kind="host" selfName={deviceName($host.deviceId)} names={groupNames} embedded active={open} onunread={(count) => { unread = count; }} />{/if}
+          {#if !$sharing.paused}<SessionChat kind="host" selfName={deviceName($hostStore.deviceId)} names={groupNames} embedded active={open} onunread={(count) => { unread = count; }} />{/if}
         {/key}
       {:else if hostSession}
         {#key hostSession.id}

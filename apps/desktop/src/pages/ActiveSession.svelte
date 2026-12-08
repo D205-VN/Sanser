@@ -6,7 +6,6 @@
   import SessionTextTools from '../components/SessionTextTools.svelte';
   import SessionFiles from '../components/SessionFiles.svelte';
   import SessionDisplays from '../components/SessionDisplays.svelte';
-  import { sharing } from '../stores/sharing';
   import SessionRecording from '../components/SessionRecording.svelte';
   import StatusPill from '../components/StatusPill.svelte';
   import { engineStatus, launchEngine, startRelay, stopEngine, stopRelay, routeRecoveryPlan, type RouteRecoveryEvidence } from '../lib/platform';
