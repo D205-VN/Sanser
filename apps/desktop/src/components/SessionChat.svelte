@@ -8,7 +8,7 @@
   import { isTauriRuntime } from '../lib/platform';
   import { diagnostics } from '../stores/diagnostics';
 
-  let { kind, sessionId, selfName = '', names = {} }: { kind: CollabKind; sessionId?: string; selfName?: string; names?: Record<string, string> } = $props();
+  let { kind, sessionId, selfName = '', names = {}, embedded = false, active = false, onunread }: { kind: CollabKind; sessionId?: string; selfName?: string; names?: Record<string, string>; embedded?: boolean; active?: boolean; onunread?: (count: number) => void } = $props();
 
   let alive = false;
   const collab = createCollab({
@@ -37,7 +37,7 @@
   onMount(() => {
     alive = true;
     const timer = window.setInterval(() => { now = Date.now(); void collab.refresh(); }, 250);
-    const focus = () => collab.setReading(open && document.hasFocus());
+    const focus = () => collab.setReading((embedded ? active : open) && document.hasFocus());
     window.addEventListener('focus', focus); window.addEventListener('blur', focus);
     return () => {
       alive = false; window.clearInterval(timer);
@@ -46,7 +46,9 @@
       if (overlayOpen) void closeAnnotationOverlay().catch(() => undefined);
     };
   });
-  $effect(() => { collab.setReading(open && (typeof document === 'undefined' || document.hasFocus())); });
+  // Embedded in the Chat & Voice corner, messages count as read while that panel is open.
+  $effect(() => { collab.setReading((embedded ? active : open) && (typeof document === 'undefined' || document.hasFocus())); });
+  $effect(() => { onunread?.($collab.unread); });
 
   // Older peers: wait a few seconds for capability negotiation before warning.
   const waitingForPeers = $derived($collab.live && $collab.available && $collab.peers === 0 && $collab.legacyPeers > 0);
@@ -101,12 +103,24 @@
   }
 </script>
 
+{#snippet status()}<span class="chat-status">{ready ? (kind === 'host' ? $t('{count} connected', { count: $collab.peers }) : $t('Available')) : legacy ? $t('Update needed') : $t('Waiting for the other computer')}</span>{/snippet}
+{#if embedded}
+  <section class="session-chat embedded" aria-label={$t('Chat and annotations')}>
+    <div class="embedded-heading"><Icon name="chat" /><strong>{$t('Chat')}</strong>{@render status()}</div>
+    {@render body()}
+  </section>
+{:else}
 <details class="card session-chat" bind:open>
   <summary>
     <Icon name="chat" /><span>{$t('Chat and annotations')}</span>
     {#if $collab.unread > 0}<span class="unread" aria-label={$t('{count} unread messages', { count: $collab.unread })}>{$collab.unread > 99 ? '99+' : $collab.unread}</span>{/if}
-    <span class="chat-status">{ready ? (kind === 'host' ? $t('{count} connected', { count: $collab.peers }) : $t('Available')) : legacy ? $t('Update needed') : $t('Waiting for the other computer')}</span>
+    {@render status()}
   </summary>
+  {@render body()}
+</details>
+{/if}
+
+{#snippet body()}
   <div class="card-body stack">
     {#if $collab.live && !$collab.available}
       <p class="notice" role="status">{$t('Update Sanser on this computer to use chat and annotations. The session continues normally.')}</p>
@@ -156,12 +170,15 @@
       </section>
     {/if}
   </div>
-</details>
+{/snippet}
 
 <style>
   .session-chat summary { display: flex; align-items: center; gap: 10px; padding: 16px 18px; cursor: pointer; list-style: none; }
   .session-chat summary :global(svg) { width: 18px; height: 18px; color: var(--accent); }
   .chat-status { margin-left: auto; color: var(--muted); font-size: 13px; }
+  .embedded-heading { display: flex; align-items: center; gap: 8px; padding: 0 2px 10px; }
+  .embedded-heading :global(svg) { width: 17px; height: 17px; color: var(--accent); }
+  .embedded .card-body { padding: 0; }
   .unread { min-width: 20px; padding: 1px 6px; border-radius: 999px; background: var(--accent); color: var(--sn-background, #fff); font-size: 12px; font-weight: 600; text-align: center; }
   .messages { max-height: 240px; min-height: 64px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
   .message { max-width: 85%; align-self: flex-start; }

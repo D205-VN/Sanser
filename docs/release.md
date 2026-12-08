@@ -1,7 +1,7 @@
 # Release
 
-The current release definition is [Sanser 2.4.0](releases/v2.4.0.md), tagged
-`v2.4.0`. Its workflow publishes Mac/Windows installers and signed updater
+The current release definition is [Sanser 2.4.1](releases/v2.4.1.md), tagged
+`v2.4.1`. Its workflow publishes Mac/Windows installers and signed updater
 bundles. Enhanced voice is an off-by-default experiment and needs a configured
 SFU/gateway; see the release notes for validation and known limitations.
 See [sharing implementation and validation progress](multi-viewer-progress.md)

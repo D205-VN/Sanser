@@ -3,11 +3,9 @@
   import { onMount } from 'svelte';
   import { get } from 'svelte/store';
   import Icon from '../components/Icon.svelte';
-  import GroupVoice from '../components/GroupVoice.svelte';
   import SessionTextTools from '../components/SessionTextTools.svelte';
   import SessionFiles from '../components/SessionFiles.svelte';
   import SessionDisplays from '../components/SessionDisplays.svelte';
-  import SessionChat from '../components/SessionChat.svelte';
   import { sharing } from '../stores/sharing';
   import SessionRecording from '../components/SessionRecording.svelte';
   import StatusPill from '../components/StatusPill.svelte';
@@ -645,12 +643,6 @@
       <li class:complete={activeRoute !== null} class:current={nativePreparationInFlight}><span>02</span><div><strong>{$t('Connection')}</strong><small>{nativePreparationInFlight ? $t(phaseLabels[phase]) : activeRoute === 'relay' ? $t('Relay connection') : activeRoute === 'direct' ? $t('Direct connection') : $t('Waiting')}</small></div></li>
       <li class:complete={metrics !== null}><span>03</span><div><strong>{$t('Remote desktop')}</strong><small>{metrics ? $t('Screen data received') : $connection.engineRunning ? $t('Check the remote window') : $t('Not started')}</small></div></li>
     </ol>
-  {/if}
-  {#if sessionState?.sharingId && sessionState.status === 'accepted' && $connection.engineRunning}
-    <GroupVoice kind="client" sharingId={sessionState.sharingId} sessionId={sessionState.id} />
-  {/if}
-  {#if sessionState?.wireProtocol === 'snv2' && sessionState.status === 'accepted' && $connection.engineRunning}
-    {#key sessionState.id}<SessionChat kind="client" sessionId={sessionState.id} selfName={$sharing.devices.find((device) => device.id === $presence.deviceId)?.name ?? ''} />{/key}
   {/if}
 
   {#if soundUnavailable}

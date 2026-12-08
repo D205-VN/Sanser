@@ -1,4 +1,4 @@
-export const SANSER_VERSION = '2.4.0' as const;
+export const SANSER_VERSION = '2.4.1' as const;
 export const PROTOCOL_VERSION = 2 as const;
 export const NATIVE_PROTOCOL = 'Native direct' as const;
 

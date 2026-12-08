@@ -416,9 +416,9 @@ class InfoNote extends StatelessWidget {
     margin: const EdgeInsets.only(bottom: 18),
     padding: const EdgeInsets.fromLTRB(16, 8, 4, 8),
     decoration: BoxDecoration(
-      color: SanserTokens.surface,
-      borderRadius: BorderRadius.circular(16),
-      border: Border.all(color: SanserTokens.border),
+      color: sanserGlass,
+      borderRadius: BorderRadius.circular(18),
+      border: Border.all(color: sanserGlassBorder),
     ),
     child: Row(
       children: [
@@ -570,6 +570,10 @@ class DeviceCard extends StatelessWidget {
                 const SizedBox(width: 10),
                 IconButton.filledTonal(
                   tooltip: 'Chỉ xem',
+                  style: IconButton.styleFrom(
+                    disabledBackgroundColor: sanserDisabled,
+                    disabledForegroundColor: SanserTokens.mutedLow,
+                  ),
                   onPressed:
                       !online ||
                           controller.busy ||
@@ -1826,8 +1830,9 @@ class _RemoteSessionState extends State<RemoteSession>
                     padding: const EdgeInsets.all(28),
                     margin: const EdgeInsets.all(24),
                     decoration: BoxDecoration(
-                      color: SanserTokens.surface,
-                      borderRadius: BorderRadius.circular(22),
+                      color: sanserGlassStrong,
+                      borderRadius: BorderRadius.circular(26),
+                      border: Border.all(color: sanserGlassBorder),
                     ),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,

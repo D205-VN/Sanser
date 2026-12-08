@@ -33,6 +33,7 @@
   import Updater from './components/Updater.svelte';
   import LanguageToggle from './components/LanguageToggle.svelte';
   import ThemeToggle from './components/ThemeToggle.svelte';
+  import CommsDock from './components/CommsDock.svelte';
   import ConnectionAlerts from './components/ConnectionAlerts.svelte';
   import FileInvitations from './components/FileInvitations.svelte';
   import { incomingSharingInvitations } from './lib/sharingInvitations';
@@ -329,6 +330,7 @@
         {:else if page === 'about'}<About checking={updateChecking} {updateAvailable} onCheckForUpdates={() => { void updater?.checkForUpdates(); }} />{/if}
       </main>
     </div>
+    <CommsDock />
   </div>
 {/if}
 

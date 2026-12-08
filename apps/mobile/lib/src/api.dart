@@ -6,7 +6,7 @@ import 'package:uuid/uuid.dart';
 import 'server_errors.dart';
 
 typedef Json = Map<String, dynamic>;
-const mobileVersion = '2.4.0';
+const mobileVersion = '2.4.1';
 
 abstract interface class SecretStore {
   Future<String?> read(String key);

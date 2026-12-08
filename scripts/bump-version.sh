@@ -11,7 +11,9 @@ part="${1:-}" next="${2:-}"
   echo "usage: $0 desktop|mobile X.Y.Z" >&2; exit 2; }
 replace() { # file old new
   local file="$1" old="${2//./\\.}" new="$3"
-  sed -i.bak "s/${old}/${new}/g" "$file" && rm -f "$file.bak"
+  # Third-party packages can share Sanser's version number (tauri-plugin-notification
+  # 2.4.0 did); never touch their lines.
+  sed -E -i.bak "/tauri-plugin-|@tauri-apps\/|registry\.npmjs\.org/!s/${old}/${new}/g" "$file" && rm -f "$file.bak"
 }
 if [[ "$part" == desktop ]]; then
   current="$(sed -n 's/^readonly expected_version="\(.*\)"/\1/p' scripts/check-repository.sh)"
@@ -19,12 +21,18 @@ if [[ "$part" == desktop ]]; then
       apps/desktop/package.json apps/desktop/src-tauri/Cargo.toml apps/desktop/src-tauri/tauri.conf.json \
       apps/desktop/src/lib/types.ts crates/sanser-core/src/lib.rs crates/sanser-diagnostics/src/export.rs \
       docs/release.md native/client-macos/CMakeLists.txt native/common/sanser_version.h \
-      native/desktop/CMakeLists.txt native/host-windows/CMakeLists.txt package-lock.json package.json \
+      native/desktop/CMakeLists.txt native/host-windows/CMakeLists.txt package.json \
       scripts/check-repository.sh website/index.html; do
     replace "$file" "$current" "$next"
   done
+  # package-lock: only Sanser's own workspace entries, not dependencies.
+  node -e '
+    const fs = require("fs"); const lock = JSON.parse(fs.readFileSync("package-lock.json", "utf8"));
+    lock.version = process.argv[1];
+    for (const key of ["", "apps/desktop"]) if (lock.packages[key]) lock.packages[key].version = process.argv[1];
+    fs.writeFileSync("package-lock.json", JSON.stringify(lock, null, 2) + "\n");' "$next"
   sed -i.bak "1s/^# Sanser .*/# Sanser ${next}/; s/^Product:  Sanser .*/Product:  Sanser ${next}/" README.md && rm -f README.md.bak
-  cargo update -w --offline >/dev/null
+  cargo update -w --offline >/dev/null || { echo "cargo update failed; run it to see why" >&2; exit 1; }
   echo "desktop: $current -> $next (tag v$next)"
 else
   line="$(grep -E '^version: [0-9.]+\+[0-9]+$' apps/mobile/pubspec.yaml)"

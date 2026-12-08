@@ -10,7 +10,7 @@
   import Icon from './Icon.svelte';
   import { createGroupVoice } from '../stores/groupVoice';
   import type { GroupVoiceScope } from '../lib/platform';
-  let { kind, sharingId, sessionId }: GroupVoiceScope = $props();
+  let { kind, sharingId, sessionId, onstatus }: GroupVoiceScope & { onstatus?: (status: { joined: boolean; capture: boolean }) => void } = $props();
   const voice = createGroupVoice();
   let gateway = $state(false);
   let opening = $state(false);
@@ -50,6 +50,7 @@
       return () => { window.clearInterval(timer); void voice.detach(); };
     });
   });
+  $effect(() => { onstatus?.({ joined: $voice.joined, capture: $voice.capture }); });
   const notice = $derived($voice.code === 'permission-denied' ? $t('Microphone access was denied. Allow Sanser in system privacy settings, then unmute again.') : $voice.code === 'no-device' ? $t('No microphone is available. Connect a microphone and unmute again.') : $voice.code === 'unavailable' ? $t('Voice capture is unavailable on this computer.') : $voice.code === 'unsupported' ? $t('Update Sanser on this computer to enable group voice. Screen sharing continues normally.') : $voice.code === 'device-changed' ? $t('The microphone changed or disconnected. Reconnecting to your system microphone…') : $voice.code === 'permission-requested' ? $t('Allow microphone access in the system permission dialog.') : null);
 </script>
 <section class="group-voice" aria-label={$t('Group voice')}>

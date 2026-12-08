@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'design_tokens.dart';
 import 'adaptive_layout.dart';
+import 'theme.dart';
 
 /// Stays inside the safe viewport, including after rotation or keyboard resize.
 class FloatingSessionControls extends StatefulWidget {
@@ -121,14 +122,14 @@ class _FloatingSessionControlsState extends State<FloatingSessionControls> {
                   );
                 }),
                 child: Material(
-                  color: SanserTokens.surface,
+                  color: sanserGlassStrong,
                   elevation: 6,
                   shadowColor: Colors.black54,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(
                       hidden ? 12 : SanserTokens.panelRadius,
                     ),
-                    side: const BorderSide(color: SanserTokens.borderStrong),
+                    side: const BorderSide(color: sanserGlassBorder),
                   ),
                   clipBehavior: Clip.antiAlias,
                   child: hidden

@@ -14,6 +14,9 @@ const sanserGlass = Color(0x14ffffff);
 const sanserGlassStrong = Color(0xcc1a1e27);
 const sanserGlassBorder = Color(0x1fffffff);
 
+/// Disabled controls: a flat, clearly inactive grey on the glass cards.
+const sanserDisabled = Color(0x14ffffff);
+
 /// Deep navy backdrop with soft teal and violet light, drawn behind every
 /// page so the translucent cards read as glass.
 const sanserBackdrop = BoxDecoration(
@@ -108,7 +111,7 @@ ThemeData sanserTheme() {
       style: FilledButton.styleFrom(
         minimumSize: const Size(48, SanserTokens.touchTarget),
         textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
-        disabledBackgroundColor: SanserTokens.raised,
+        disabledBackgroundColor: sanserDisabled,
         disabledForegroundColor: SanserTokens.mutedLow,
         shape: const StadiumBorder(),
       ),
