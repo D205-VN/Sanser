@@ -74,6 +74,9 @@ pub struct LaunchEngineRequest {
     pub relative_mouse: bool,
     #[serde(default)]
     pub session_token: Option<String>,
+    /// Floating panel language, read from saved preferences by the app; the page cannot set it.
+    #[serde(skip)]
+    pub panel_english: bool,
     #[serde(default)]
     pub udp_connect: Option<String>,
     #[serde(default)]

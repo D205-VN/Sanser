@@ -11,6 +11,8 @@
 #include "collab.h"
 #include "transport.h"
 #include "../../common/design_tokens.h"
+#include "../../desktop/panel_text.h"
+#include <map>
 #include <algorithm>
 #include <cmath>
 #include <cwchar>
@@ -65,6 +67,13 @@ std::string narrow(const std::wstring& value) {
   std::string out(static_cast<std::size_t>(std::max(size,0)),'\0');
   if(size>0) WideCharToMultiByte(CP_UTF8,0,value.data(),static_cast<int>(value.size()),out.data(),size,nullptr,nullptr);
   return out;
+}
+// Panel text in the app's language (see panel_text.h). Literals are looked up once.
+const wchar_t* tr(const wchar_t* english) {
+  static std::map<std::wstring,std::wstring> cache;
+  auto found=cache.find(english);
+  if(found==cache.end()) found=cache.emplace(english,wide(sanser::desktop::panelText(narrow(english).c_str()))).first;
+  return found->second.c_str();
 }
 void roundedPath(Gdiplus::GraphicsPath& path,float left,float top,float right,float bottom,float diameter) {
   diameter=std::min(diameter,std::min(right-left,bottom-top));
@@ -162,16 +171,16 @@ struct VoicePanel::Impl {
       TOOLINFOW info{}; info.cbSize=sizeof(info); info.uFlags=TTF_IDISHWND|TTF_SUBCLASS; info.hwnd=window; info.uId=reinterpret_cast<UINT_PTR>(result); info.lpszText=const_cast<wchar_t*>(title);
       SendMessageW(tooltip,TTM_ADDTOOLW,0,reinterpret_cast<LPARAM>(&info)); return result;
     };
-    toggle=button(L"Expand voice controls",10); shortcut=button(L"Unmute microphone",12); chevron=button(L"Expand voice controls",16); stopButton=button(L"Stop screen sharing",15);
-    join=button(L"Join voice · listen only",11); microphone=button(L"Unmute microphone",12); deafen=button(L"Deafen voice and mute microphone",13); leave=button(L"Leave voice",14);
+    toggle=button(tr(L"Expand voice controls"),10); shortcut=button(tr(L"Unmute microphone"),12); chevron=button(tr(L"Expand voice controls"),16); stopButton=button(tr(L"Stop screen sharing"),15);
+    join=button(tr(L"Join voice · listen only"),11); microphone=button(tr(L"Unmute microphone"),12); deafen=button(tr(L"Deafen voice and mute microphone"),13); leave=button(tr(L"Leave voice"),14);
     if(chatEnabled) {
       chatLog=CreateWindowExW(0,L"EDIT",L"",WS_CHILD|WS_VSCROLL|ES_MULTILINE|ES_READONLY|ES_AUTOVSCROLL,0,0,0,0,window,reinterpret_cast<HMENU>(static_cast<INT_PTR>(18)),klass.hInstance,nullptr);
       chatInput=CreateWindowExW(0,L"EDIT",L"",WS_CHILD|WS_TABSTOP|ES_AUTOHSCROLL,0,0,0,0,window,reinterpret_cast<HMENU>(static_cast<INT_PTR>(19)),klass.hInstance,nullptr);
       for(auto edit:{chatLog,chatInput}) SendMessageW(edit,WM_SETFONT,reinterpret_cast<WPARAM>(chatFont),TRUE);
-      SendMessageW(chatInput,EM_SETCUEBANNER,TRUE,reinterpret_cast<LPARAM>(L"Message everyone…"));
+      SendMessageW(chatInput,EM_SETCUEBANNER,TRUE,reinterpret_cast<LPARAM>(tr(L"Message everyone…")));
       SendMessageW(chatInput,EM_SETLIMITTEXT,1024,0);
       SetWindowSubclass(chatInput,inputProcedure,1,reinterpret_cast<DWORD_PTR>(this));
-      chatButton=button(L"Send message",17);
+      chatButton=button(tr(L"Send message"),17);
       showChat();
     }
     SetTimer(window,1,100,nullptr); layout(); refresh(); ShowWindow(window,SW_SHOWNOACTIVATE);
@@ -208,7 +217,7 @@ struct VoicePanel::Impl {
   }
   void showChat() {
     std::wstring text;
-    if(messages.empty()) text=L"No messages yet. Chat is kept only for this session.";
+    if(messages.empty()) text=tr(L"No messages yet. Chat is kept only for this session.");
     for(const auto& line:messages) { if(!text.empty()) text+=L"\r\n"; text+=line; }
     SetWindowTextW(chatLog,text.c_str());
     const auto end=GetWindowTextLengthW(chatLog);
@@ -219,7 +228,7 @@ struct VoicePanel::Impl {
     bool changed=false;
     for(const auto& raw:chatLines()) {
       const auto line=parsePanelChat(raw); if(!line) continue;
-      auto name=line->own ? std::wstring(L"You") : wide(line->name); if(name.empty()) name=L"Viewer";
+      auto name=line->own ? std::wstring(tr(L"You")) : wide(line->name); if(name.empty()) name=tr(L"Viewer");
       auto body=wide(line->text); for(auto& c:body) if(c==L'\n') c=L' ';
       messages.push_back(name+L": "+body); while(messages.size()>50) messages.pop_front();
       if(!line->own && !expanded) ++unread;
@@ -254,12 +263,12 @@ struct VoicePanel::Impl {
     write(next); refresh();
   }
   const wchar_t* subtitle() const {
-    if(unread) { subtitleText=unread==1 ? std::wstring(L"1 new message") : std::to_wstring(unread)+L" new messages"; return subtitleText.c_str(); }
-    return !voiceEnabled ? (stop ? L"Sharing is active" : L"Messages for this session") : current.capturing ? L"Microphone on" : current.state.microphone ? L"Opening microphone…" : current.state.deafened ? L"Voice muted · mic off" : current.state.joined ? L"Listening · mic off" : L"Voice is off";
+    if(unread) { subtitleText=wide(sanser::desktop::panelUnread(unread)); return subtitleText.c_str(); }
+    return !voiceEnabled ? (stop ? tr(L"Sharing is active") : tr(L"Messages for this session")) : current.capturing ? tr(L"Microphone on") : current.state.microphone ? tr(L"Opening microphone…") : current.state.deafened ? tr(L"Voice muted · mic off") : current.state.joined ? tr(L"Listening · mic off") : tr(L"Voice is off");
   }
   const wchar_t* status() const {
     const auto& state=current.state;
-    return current.code=="permission-denied" ? L"Allow microphone in Windows privacy settings." : current.code=="no-device" ? L"No microphone available." : current.code=="unavailable" ? L"Microphone unavailable. Unmute to retry." : current.capturing ? L"Your microphone is on." : state.microphone ? L"Opening your microphone…" : state.deafened ? L"Voice muted. Your microphone is off." : state.joined ? L"You’re listening. Your microphone is off." : L"Join to listen. Your mic stays off.";
+    return current.code=="permission-denied" ? tr(L"Allow microphone in Windows privacy settings.") : current.code=="no-device" ? tr(L"No microphone available.") : current.code=="unavailable" ? tr(L"Microphone unavailable. Unmute to retry.") : current.capturing ? tr(L"Your microphone is on.") : state.microphone ? tr(L"Opening your microphone…") : state.deafened ? tr(L"Voice muted. Your microphone is off.") : state.joined ? tr(L"You’re listening. Your microphone is off.") : tr(L"Join to listen. Your mic stays off.");
   }
   void refresh(bool force=false) {
     // A static sharing bar should not continually dirty captured frames.
@@ -276,10 +285,10 @@ struct VoicePanel::Impl {
     current=value; hasSnapshot=true;
     showActions();
     EnableWindow(shortcut,TRUE); EnableWindow(join,TRUE); EnableWindow(microphone,state.joined); EnableWindow(deafen,state.joined); EnableWindow(leave,state.joined);
-    label(shortcut,!state.joined ? L"Join voice · listen only" : state.microphone ? L"Mute microphone" : L"Unmute microphone"); label(microphone,state.microphone ? L"Mute microphone" : L"Unmute microphone");
-    label(deafen,state.deafened ? L"Hear voice" : L"Deafen voice and mute microphone");
-    label(toggle,stop ? (expanded ? L"Screen sharing active · collapse voice and chat" : L"Screen sharing active · expand voice and chat") : (expanded ? L"Collapse voice and chat" : L"Expand voice and chat"));
-    label(chevron,expanded ? L"Collapse voice and chat" : L"Expand voice and chat");
+    label(shortcut,!state.joined ? tr(L"Join voice · listen only") : state.microphone ? tr(L"Mute microphone") : tr(L"Unmute microphone")); label(microphone,state.microphone ? tr(L"Mute microphone") : tr(L"Unmute microphone"));
+    label(deafen,state.deafened ? tr(L"Hear voice") : tr(L"Deafen voice and mute microphone"));
+    label(toggle,stop ? (expanded ? tr(L"Screen sharing active · collapse voice and chat") : tr(L"Screen sharing active · expand voice and chat")) : (expanded ? tr(L"Collapse voice and chat") : tr(L"Expand voice and chat")));
+    label(chevron,expanded ? tr(L"Collapse voice and chat") : tr(L"Expand voice and chat"));
     InvalidateRect(window,nullptr,FALSE); for(auto child:{toggle,shortcut,chevron,stopButton,join,microphone,deafen,leave}) InvalidateRect(child,nullptr,FALSE);
     if(chatButton) InvalidateRect(chatButton,nullptr,FALSE);
   }
@@ -355,10 +364,10 @@ struct VoicePanel::Impl {
     if(header) {
       RECT tile{0,px(2),px(28),px(30)}; fill(dc,tile,RGB(20,49,45),16); icon(dc,px(4),px(6),10,color);
       RECT title{px(36),-px(1),px(164),px(17)},detail{px(36),px(18),px(164),px(32)};
-      text(dc,stop ? L"Screen sharing" : voiceEnabled ? L"Voice chat" : L"Chat",title,titleFont,ink,DT_LEFT|DT_SINGLELINE);
+      text(dc,stop ? tr(L"Screen sharing") : voiceEnabled ? tr(L"Voice chat") : tr(L"Chat"),title,titleFont,ink,DT_LEFT|DT_SINGLELINE);
       text(dc,subtitle(),detail,detailFont,current.capturing || unread ? accent : muted,DT_LEFT|DT_SINGLELINE);
     } else {
-      const wchar_t* caption=id==17 ? L"Send" : quick ? (!current.state.joined ? L"Join" : current.capturing ? L"Mic on" : current.state.microphone ? L"…" : L"Muted") : id==11 ? L"Join voice" : id==12 ? (current.state.microphone ? L"Mute mic" : L"Unmute") : id==13 ? (current.state.deafened ? L"Hear voice" : L"Mute voice") : nullptr;
+      const wchar_t* caption=id==17 ? tr(L"Send") : quick ? (!current.state.joined ? tr(L"Join") : current.capturing ? tr(L"Mic on") : current.state.microphone ? L"…" : tr(L"Muted")) : id==11 ? tr(L"Join voice") : id==12 ? (current.state.microphone ? tr(L"Mute mic") : tr(L"Unmute")) : id==13 ? (current.state.deafened ? tr(L"Hear voice") : tr(L"Mute voice")) : nullptr;
       const auto symbol=quick && !current.state.joined ? 11u : id;
       const auto top=(item.rcItem.bottom-px(20))/2;
       if(caption) {
@@ -384,12 +393,12 @@ struct VoicePanel::Impl {
       }
     }
     if(expanded && chatEnabled) {
-      RECT section{px(16),px(chatTop()+11),px(166),px(chatTop()+27)}; text(dc,L"CHAT",section,detailFont,muted,DT_LEFT|DT_VCENTER|DT_SINGLELINE);
+      RECT section{px(16),px(chatTop()+11),px(166),px(chatTop()+27)}; text(dc,tr(L"CHAT"),section,detailFont,muted,DT_LEFT|DT_VCENTER|DT_SINGLELINE);
     }
     if(expanded && voiceEnabled) {
-      RECT section{px(16),px(63),px(166),px(79)}; text(dc,L"VOICE CHAT",section,detailFont,muted,DT_LEFT|DT_VCENTER|DT_SINGLELINE);
+      RECT section{px(16),px(63),px(166),px(79)}; text(dc,tr(L"VOICE CHAT"),section,detailFont,muted,DT_LEFT|DT_VCENTER|DT_SINGLELINE);
       RECT badge{px(width()-88),px(63),px(width()-16),px(79)}; fill(dc,badge,surface,8);
-      text(dc,current.capturing ? L"MIC LIVE" : current.state.microphone ? L"OPENING" : current.state.joined ? L"MIC OFF" : L"NOT JOINED",badge,detailFont,current.capturing ? accent : muted,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
+      text(dc,current.capturing ? tr(L"MIC LIVE") : current.state.microphone ? tr(L"OPENING") : current.state.joined ? tr(L"MIC OFF") : tr(L"NOT JOINED"),badge,detailFont,current.capturing ? accent : muted,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
       RECT label{px(16),px(132),px(width()-16),px(156)}; text(dc,status(),label,detailFont,muted,DT_LEFT|DT_WORDBREAK);
     }
   }

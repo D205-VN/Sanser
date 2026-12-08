@@ -873,6 +873,11 @@ fn sanitized_command(path: &Path, args: &[String], request: &LaunchEngineRequest
             command.env("SANSER_NATIVE_SESSION_TOKEN", token);
         }
     }
+    // The floating voice panel follows the app's language; older sidecars ignore this.
+    command.env(
+        "SANSER_UI_LANG",
+        if request.panel_english { "en" } else { "vi" },
+    );
     if request.wire_protocol.as_deref() == Some("snv2") {
         command
             .stdin(Stdio::piped())
@@ -1931,8 +1936,23 @@ mod tests {
         Ok(())
     }
 
+    #[test]
+    fn floating_panel_follows_the_app_language() {
+        let lang = |request: &LaunchEngineRequest| {
+            sanitized_command(Path::new("/bin/true"), &[], request)
+                .get_envs()
+                .find(|(key, _)| *key == "SANSER_UI_LANG")
+                .and_then(|(_, value)| value.map(|value| value.to_string_lossy().into_owned()))
+        };
+        let mut value = request(EngineKind::Host);
+        assert_eq!(lang(&value).as_deref(), Some("vi"));
+        value.panel_english = true;
+        assert_eq!(lang(&value).as_deref(), Some("en"));
+    }
+
     fn request(kind: EngineKind) -> LaunchEngineRequest {
         LaunchEngineRequest {
+            panel_english: false,
             ultra_low_latency: false,
             direct_check: None,
             kind,

@@ -61,5 +61,9 @@ export const VI_FRIENDS: Record<string, string> = {
   "Friend · View only · Your keyboard and mouse remain on this computer.": "Bạn bè · Chỉ xem · Bàn phím và chuột của bạn vẫn ở máy này.",
   "Joining…": "Đang vào…",
   "New message from {name}. Open chat.": "Tin nhắn mới từ {name}. Mở trò chuyện.",
+  "Message…": "Nhắn tin…",
+  "Update Sanser on this computer to use chat. The session continues normally.": "Cập nhật Sanser trên máy này để dùng trò chuyện. Phiên vẫn chạy bình thường.",
+  "The other computer needs to update Sanser to use chat. The session continues normally.": "Máy kia cần cập nhật Sanser để dùng trò chuyện. Phiên vẫn chạy bình thường.",
+  "Some viewers use an older Sanser and will not see chat until they update.": "Một số người xem dùng Sanser cũ nên chưa thấy trò chuyện cho tới khi cập nhật.",
   "this friend is already invited to the sharing group": "Bạn này đã được mời vào nhóm chia sẻ"
 };

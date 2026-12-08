@@ -729,7 +729,7 @@ int runWindows(bool host,int argc,char** argv) {
     if(options.ultraLowLatency && !encoder->usingGpuInput())
       throw std::runtime_error("Ultra Low Latency requires GPU capture and hardware encoding on Windows. Choose Balanced if the GPU path is unavailable.");
     VoiceRuntime voice(options.groupVoice,[&](voice::Packet packet) { peer.voicePacket(std::move(packet)); },[&](voice::State state) { peer.setVoiceState(state); });
-    VoicePanel voicePanel(options.groupVoice,voice,options.sharing ? std::function<void()>([&] { peer.stop(); }) : std::function<void()>{},options.sharing && options.collab);
+    VoicePanel voicePanel(options.groupVoice,voice,options.sharing ? std::function<void()>([&] { peer.stop(); }) : std::function<void()>{},false);
     peer.onVoice=[&](voice::Packet packet) { voice.receive(std::move(packet)); };
     peer.onGamepadAvailable=[&]{return gamepad.available();};
     peer.onInput=[&](Input event) {
@@ -846,7 +846,8 @@ int runWindows(bool host,int argc,char** argv) {
     for(const auto& event:clipboardSync->gate.route(std::move(batch))) peer.input(event);
   }; state.viewOnly=!options.input;
   VoiceRuntime voice(options.groupVoice,[&](voice::Packet packet) { peer.voicePacket(std::move(packet)); },[&](voice::State value) { peer.setVoiceState(value); });
-  VoicePanel voicePanel(options.groupVoice,voice,{},options.collab);
+  // Chat lives in the app's Chat & voice corner only; this panel is voice.
+    VoicePanel voicePanel(options.groupVoice,voice,{},false);
   peer.onVoice=[&](voice::Packet packet) { voice.receive(std::move(packet)); };
   AudioPlayer audio(options.audio);
   // Viewer-side recording of the already-received stream (no re-encode).

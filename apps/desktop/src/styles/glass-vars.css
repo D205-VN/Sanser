@@ -1,0 +1,51 @@
+/* Glass colors and backdrop, shared by the main window and the floating
+   voice window. Variables only: this file may load in any order. */
+:root {
+  --glass: rgba(23, 26, 33, .58);
+  --glass-strong: rgba(31, 35, 44, .74);
+  --glass-border: rgba(255, 255, 255, .08);
+  --glass-shadow: 0 30px 80px -30px rgba(0, 0, 0, .7);
+  --dock: rgba(244, 246, 250, .94);
+  --dock-text: #15181e;
+  --backdrop:
+    radial-gradient(40% 50% at 18% 22%, #1d2b4a 0%, transparent 70%),
+    radial-gradient(35% 45% at 86% 82%, #173634 0%, transparent 70%),
+    radial-gradient(30% 40% at 78% 12%, #282250 0%, transparent 70%),
+    linear-gradient(120deg, #0b0e14, #0f1115 50%, #0c1018);
+}
+:root[data-theme='light'] {
+  --sn-background: #eef1f3;
+  --sn-surface: rgba(255, 255, 255, .62);
+  --sn-raised: rgba(255, 255, 255, .86);
+  --sn-hover: rgba(20, 24, 32, .06);
+  --sn-selected: #2f6fe41f;
+  --sn-text: #15181e;
+  --sn-text-soft: #2b313b;
+  --sn-muted: #5b6473;
+  --sn-muted-low: #737c8b;
+  --sn-accent: #2f6fe4;
+  --sn-accent-hover: #2459c2;
+  --sn-on-accent: #ffffff;
+  --sn-success: #16865b;
+  --sn-warning: #a86a0c;
+  --sn-danger: #cf3346;
+  --sn-border: rgba(20, 24, 32, .1);
+  --sn-border-strong: rgba(20, 24, 32, .24);
+  --sn-accent-soft: #2f6fe41a;
+  --sn-accent-border: #2f6fe44d;
+  --sn-success-soft: #16865b1a;
+  --sn-warning-soft: #a86a0c1a;
+  --sn-danger-soft: #cf33461a;
+  --glass: rgba(255, 255, 255, .5);
+  --glass-strong: rgba(255, 255, 255, .74);
+  --glass-border: rgba(255, 255, 255, .9);
+  --glass-shadow: 0 30px 80px -30px rgba(30, 40, 60, .35), 0 2px 6px rgba(30, 40, 60, .06);
+  --dock: #1d2027;
+  --dock-text: #e9ecf2;
+  --card-gradient: var(--surface);
+  --backdrop:
+    radial-gradient(40% 50% at 18% 30%, #ffffff 0%, transparent 70%),
+    radial-gradient(30% 40% at 82% 20%, #e7ecef 0%, transparent 70%),
+    radial-gradient(45% 55% at 70% 85%, #d6dde1 0%, transparent 70%),
+    linear-gradient(120deg, #eef1f2, #dfe4e6 45%, #f3f4f4);
+}

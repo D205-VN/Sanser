@@ -21,7 +21,7 @@ use crate::{
     engine::{EngineManager, probe_sidecar},
     error::DesktopError,
     models::{
-        Capability, DiagnosticsExport, EngineKind, EngineStatus, LaunchEngineRequest,
+        Capability, DiagnosticsExport, EngineKind, EngineStatus, LaunchEngineRequest, Locale,
         PROTOCOL_VERSION, Preferences, RuntimeCapabilities, RuntimeStatus, SANSER_VERSION,
     },
     storage,
@@ -342,6 +342,13 @@ pub async fn launch_engine(
         p2p.take_selected_socket(&mut request)?
     };
     tauri::async_runtime::spawn_blocking(move || {
+        request.panel_english = matches!(
+            storage::load_preferences(&app),
+            Ok(Some(Preferences {
+                locale: Locale::En,
+                ..
+            }))
+        );
         let result = app
             .state::<EngineManager>()
             .launch(&app, &request, reserved_socket);

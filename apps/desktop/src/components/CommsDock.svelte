@@ -88,16 +88,16 @@
         {#key client.id}
           {#if client.sharingId}<GroupVoice kind="client" sharingId={client.sharingId} sessionId={client.id} onstatus={(status) => { voiceState = status; }} />{/if}
           {#if !client.chat}<p class="comms-empty">{$t('Chat needs the newer connection type (SNV2) on both computers. This connection uses the older one, so chat is not available here.')}</p>{/if}
-          {#if client.chat}<SessionChat kind="client" sessionId={client.id} selfName={deviceName($presence.deviceId)} embedded active={open} onunread={(count) => { unread = count; }} onmessage={showPreview} />{/if}
+          {#if client.chat}<SessionChat kind="client" sessionId={client.id} selfName={deviceName($presence.deviceId)} active={open} onunread={(count) => { unread = count; }} onmessage={showPreview} />{/if}
         {/key}
       {:else if group}
         {#key group.id}
           <GroupVoice kind="host" sharingId={group.id} onstatus={(status) => { voiceState = status; }} />
-          {#if !$sharing.paused}<SessionChat kind="host" selfName={deviceName($hostStore.deviceId)} names={groupNames} embedded active={open} onunread={(count) => { unread = count; }} onmessage={showPreview} />{/if}
+          {#if !$sharing.paused}<SessionChat kind="host" selfName={deviceName($hostStore.deviceId)} names={groupNames} active={open} onunread={(count) => { unread = count; }} onmessage={showPreview} />{/if}
         {/key}
       {:else if hostSession}
         {#key hostSession.id}
-          <SessionChat kind="host" names={{ '-': $t('Client {id}', { id: hostSession.requesterDeviceId.slice(0, 8) }) }} embedded active={open} onunread={(count) => { unread = count; }} onmessage={showPreview} />
+          <SessionChat kind="host" names={{ '-': $t('Client {id}', { id: hostSession.requesterDeviceId.slice(0, 8) }) }} active={open} onunread={(count) => { unread = count; }} onmessage={showPreview} />
         {/key}
       {/if}
     </div>
@@ -143,7 +143,6 @@
   .comms-close svg { width: 16px; height: 16px; }
   .comms-body { overflow-y: auto; padding: 0 14px 14px; display: grid; gap: 12px; }
   .comms-body :global(.group-voice) { margin-top: 0; padding: 14px; border-radius: 18px; background: var(--layer-option, var(--sn-background)); }
-  .comms-body :global(.messages) { max-height: 260px; }
   .comms-preview {
     position: fixed; z-index: 26; right: 24px; bottom: 176px; width: min(320px, calc(100vw - 48px)); display: grid; gap: 3px; padding: 12px 16px;
     border-radius: 20px 20px 6px 20px; border: 1px solid var(--glass-border, var(--border)); color: var(--text); text-align: left; font: inherit; cursor: pointer;

@@ -3,7 +3,7 @@ import VoiceWindow from './components/VoiceWindow.svelte';
 import { setLocaleOverride } from './lib/i18n';
 import { loadNativePreferences } from './lib/platform';
 import './styles/tokens.css';
-import './styles/glass.css';
+import './styles/glass-vars.css';
 import { applyTheme, theme } from './lib/theme';
 import { get } from 'svelte/store';
 applyTheme(get(theme));
