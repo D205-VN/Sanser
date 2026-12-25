@@ -42,6 +42,12 @@ bool winKeyOf(const KEYBDINPUT& key) {
   return key.wVk == VK_LWIN || key.wVk == VK_RWIN;
 }
 
+RECT frameOf(HWND window) {
+  RECT rect{};
+  if (FAILED(DwmGetWindowAttribute(window, DWMWA_EXTENDED_FRAME_BOUNDS, &rect, sizeof(rect)))) GetWindowRect(window, &rect);
+  return rect;
+}
+
 bool foregroundOutsideRegion(const Rect& allowed) {
   HWND fg = GetForegroundWindow();
   if (!fg) return false;
@@ -102,12 +108,6 @@ bool visibleInCapture(HWND window) {
   if (pid == GetCurrentProcessId()) return false;
   if (GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_TRANSPARENT) return false;
   return true;
-}
-
-RECT frameOf(HWND window) {
-  RECT rect{};
-  if (FAILED(DwmGetWindowAttribute(window, DWMWA_EXTENDED_FRAME_BOUNDS, &rect, sizeof(rect)))) GetWindowRect(window, &rect);
-  return rect;
 }
 
 struct Enumeration { State* state; HRGN covered; HRGN mask; };

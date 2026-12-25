@@ -171,7 +171,7 @@ fn read() -> MachineInfo {
 
 #[cfg(windows)]
 fn read() -> MachineInfo {
-    const SCRIPT: &str = r#"
+    const SCRIPT: &str = r"
 $ErrorActionPreference = 'SilentlyContinue'
 $p = Get-CimInstance Win32_Processor | Select-Object -First 1
 $c = Get-CimInstance Win32_ComputerSystem
@@ -185,7 +185,7 @@ $v = Get-CimInstance Win32_VideoController | Where-Object { $_.CurrentHorizontal
   displayHeight = [int]$v.CurrentVerticalResolution
   refreshHz = [int]$v.CurrentRefreshRate
 } | ConvertTo-Json -Compress
-"#;
+";
     crate::exam_guard::powershell(SCRIPT)
         .output()
         .ok()

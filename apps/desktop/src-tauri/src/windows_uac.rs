@@ -183,7 +183,7 @@ fn read_windows_uac_status(app: &AppHandle) -> UacStatus {
                 status.get("enabled").and_then(serde_json::Value::as_bool) == Some(true)
             });
         let path = protected_host(app);
-        return UacStatus {
+        UacStatus {
             available,
             enabled,
             ready: path.is_some_and(|path| {
@@ -195,7 +195,7 @@ fn read_windows_uac_status(app: &AppHandle) -> UacStatus {
                         })
                         .is_some_and(|value| validate_input_readiness(&value).is_ok())
             }),
-        };
+        }
     }
     #[cfg(not(windows))]
     {

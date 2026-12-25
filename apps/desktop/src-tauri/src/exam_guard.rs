@@ -1021,8 +1021,8 @@ mod tests {
             vec!["127.0.0.1"]
         );
         assert_eq!(allowed_hosts(Some("http://[::1]:5174")), vec!["::1"]);
-        assert!(allowed_hosts(None).is_empty());
-        assert!(allowed_hosts(Some("not a url")).is_empty());
+        assert_eq!(allowed_hosts(None), Vec::<String>::new());
+        assert_eq!(allowed_hosts(Some("not a url")), Vec::<String>::new());
     }
 
     #[test]

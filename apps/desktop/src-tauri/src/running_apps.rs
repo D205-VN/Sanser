@@ -34,8 +34,8 @@ pub async fn list_open_windows() -> Result<Vec<OpenWindow>, DesktopError> {
 
 fn clean_windows(items: Vec<OpenWindow>) -> Vec<OpenWindow> {
     let mut out = Vec::new();
-    for mut item in items {
-        item.title = item
+    for item in items {
+        let title = item
             .title
             .chars()
             .filter(|c| !c.is_control())
@@ -43,7 +43,7 @@ fn clean_windows(items: Vec<OpenWindow>) -> Vec<OpenWindow> {
             .collect::<String>()
             .trim()
             .to_owned();
-        item.app = item
+        let app = item
             .app
             .chars()
             .filter(|c| !c.is_control())
@@ -51,24 +51,28 @@ fn clean_windows(items: Vec<OpenWindow>) -> Vec<OpenWindow> {
             .collect::<String>()
             .trim()
             .to_owned();
-        if item.title.is_empty() && item.app.is_empty() {
+        if title.is_empty() && app.is_empty() {
             continue;
         }
         let x = item.x.min(9_500);
         let y = item.y.min(9_500);
         let width = item.width.clamp(500, 10_000 - x);
         let height = item.height.clamp(500, 10_000 - y);
-        item.x = x;
-        item.y = y;
-        item.width = width;
-        item.height = height;
+        let cleaned = OpenWindow {
+            title,
+            app,
+            x,
+            y,
+            width,
+            height,
+        };
         if !out.iter().any(|existing: &OpenWindow| {
-            existing.title == item.title
-                && existing.app == item.app
-                && existing.x == item.x
-                && existing.y == item.y
+            existing.title == cleaned.title
+                && existing.app == cleaned.app
+                && existing.x == cleaned.x
+                && existing.y == cleaned.y
         }) {
-            out.push(item);
+            out.push(cleaned);
         }
         if out.len() >= 40 {
             break;

@@ -899,7 +899,7 @@ pub async fn unlock(
     {
         return Err(AppError::RateLimited);
     }
-    let mut current = policy(&state, &auth.user_id, &member_id).await?;
+    let current = policy(&state, &auth.user_id, &member_id).await?;
     if current.room_state != "open" || current.member_state == "removed" {
         return Ok(Json(current));
     }
