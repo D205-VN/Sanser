@@ -676,15 +676,32 @@ fn blocked_app_args(
     request: &LaunchEngineRequest,
 ) -> Result<(), DesktopError> {
     privacy_args(args, request);
-    if request.kind != EngineKind::Host || request.blocked_apps.is_empty() {
+    if request.kind != EngineKind::Host {
         return Ok(());
     }
+    let active_region = if let Some(region) = &request.shared_region {
+        if region.width < 500
+            || region.height < 500
+            || u32::from(region.x) + u32::from(region.width) > 10_000
+            || u32::from(region.y) + u32::from(region.height) > 10_000
+        {
+            return Err(DesktopError::InvalidRequest(
+                "shared region must stay within 0..10000 and be at least 5% of the screen".into(),
+            ));
+        }
+        (region.x != 0 || region.y != 0 || region.width != 10_000 || region.height != 10_000)
+            .then_some(region)
+    } else {
+        None
+    };
     if request.blocked_apps.len() > MAX_BLOCKED_APPS {
         return Err(DesktopError::InvalidRequest(
             "at most 64 blocked apps are supported".into(),
         ));
     }
-    if let Some(own) = own_blocked_app_id() {
+    if (!request.blocked_apps.is_empty() || active_region.is_some())
+        && let Some(own) = own_blocked_app_id()
+    {
         args.push("--blocked-app".into());
         args.push(own);
     }
@@ -696,6 +713,13 @@ fn blocked_app_args(
         }
         args.push("--blocked-app".into());
         args.push(id.trim().to_owned());
+    }
+    if let Some(region) = active_region {
+        args.push("--shared-region".into());
+        args.push(format!(
+            "{},{},{},{}",
+            region.x, region.y, region.width, region.height
+        ));
     }
     Ok(())
 }
@@ -1974,6 +1998,7 @@ mod tests {
             privacy_screen: false,
             privacy_block_input: false,
             blocked_apps: Vec::new(),
+            shared_region: None,
             relative_mouse: false,
             session_token: Some("a".repeat(32)),
             udp_connect: None,
@@ -1985,6 +2010,35 @@ mod tests {
             wire_protocol: None,
         }
     }
+    #[test]
+    fn shared_region_flag_passes_normalized_bounds_and_protects_sanser() -> Result<(), DesktopError>
+    {
+        let mut host = request(EngineKind::Host);
+        host.wire_protocol = Some("snv2".into());
+        host.shared_region = Some(crate::models::SharedRegion {
+            x: 5_000,
+            y: 0,
+            width: 5_000,
+            height: 10_000,
+        });
+        let args = build_args(&host)?;
+        assert!(
+            args.windows(2)
+                .any(|pair| pair == ["--shared-region", "5000,0,5000,10000"])
+        );
+        if cfg!(any(target_os = "macos", windows)) {
+            assert!(args.iter().any(|arg| arg == "--blocked-app"));
+        }
+        host.shared_region = Some(crate::models::SharedRegion {
+            x: 8_000,
+            y: 0,
+            width: 3_000,
+            height: 10_000,
+        });
+        assert!(build_args(&host).is_err());
+        Ok(())
+    }
+
     #[test]
     fn clipboard_flag_requires_snv2_host_control_and_explicit_opt_in() -> Result<(), DesktopError> {
         let mut request = request(EngineKind::Host);

@@ -60,6 +60,28 @@ function runCommand(launchPath, args) {
 function killPid(pid) {
   runCommand('/bin/kill', ['-9', String(pid)]);
 }
+function executableBase(args) {
+  var trimmed = (args || '').trim();
+  if (!trimmed) return '';
+  // macOS app bundles often sit under "/Applications/App Name.app/Contents/.../Binary --flag".
+  var flagIndex = trimmed.indexOf(' -');
+  var head = flagIndex > 0 ? trimmed.slice(0, flagIndex) : trimmed.split(/\s+/)[0];
+  return head.replace(/^["']|["']$/g, '').split('/').pop().toLowerCase();
+}
+function firewallActive(stateDir) {
+  if (!stateDir) return false;
+  try {
+    var path = stateDir + '/firewall-alive';
+    var fm = $.NSFileManager.defaultManager;
+    if (!fm.fileExistsAtPath(path)) return false;
+    var attrs = fm.attributesOfItemAtPathError(path, null);
+    if (!attrs || attrs.isNil()) return false;
+    var mtime = attrs.objectForKey($.NSFileModificationDate);
+    if (!mtime || mtime.isNil() || mtime.timeIntervalSinceNow < -10) return false;
+    var content = $.NSString.stringWithContentsOfFileEncodingError(path, $.NSUTF8StringEncoding, null);
+    return text(content).trim() === 'ok';
+  } catch (e) { return false; }
+}
 
 function run(argv) {
   var config = JSON.parse(argv[0]);
@@ -74,45 +96,53 @@ function run(argv) {
   var aiCliArgs = (config.aiCliArgs || []).map(function (source) { return new RegExp(source, 'i'); });
   var aiExtProcs = (config.aiExtProcs || []).map(function (source) { return new RegExp(source, 'i'); });
   var cliRuntimes = ['node', 'python', 'python3', 'deno', 'bun', 'bash', 'zsh', 'sh', 'gh'];
-  var protectedApps = ['code', 'electron', 'google chrome', 'microsoft edge', 'firefox', 'safari', 'brave browser'];
+  var protectedHostRe = /Code Helper|Visual Studio Code\.app\/Contents\/MacOS\/Electron|Google Chrome\.app|Microsoft Edge\.app|Safari\.app|Firefox\.app|Brave Browser\.app/i;
   var workspace = $.NSWorkspace.sharedWorkspace;
   var myPid = $.NSProcessInfo.processInfo.processIdentifier;
-  var lastFront = null, lastTitle = null, tick = 0;
+  var lastFront = null, lastTitle = null, lastNetwork = '', warnedNet = false, tick = 0;
 
-  if (config.blockNetwork) {
-    out({ t: 'network', d: 'off' });
-    out({ t: 'network-failed', d: 'macOS network block requires Windows client or MDM' });
-  } else {
-    out({ t: 'network', d: 'off' });
+  function syncNetwork() {
+    var mode = (config.blockNetwork && firewallActive(config.stateDir)) ? 'firewall' : 'off';
+    if (mode !== lastNetwork) {
+      lastNetwork = mode;
+      out({ t: 'network', d: mode });
+    }
+    // Give the administrator prompt ~8 seconds before flagging a refusal.
+    if (config.blockNetwork && mode === 'off' && !warnedNet && tick >= 24) {
+      warnedNet = true;
+      out({ t: 'network-failed', d: 'macOS firewall permission not granted' });
+    }
   }
+
+  syncNetwork();
   out({ t: 'ready' });
 
   while (true) {
     tick += 1;
     // Sanser was closed or killed: stop guarding, or apps stay hidden for good.
     if ($.NSRunningApplication.runningApplicationWithProcessIdentifier(config.selfPid).isNil()) return;
+    if (tick % 6 === 0) syncNetwork();
 
     if (config.blockAi && tick % 6 === 0) {
-      var psOut = runCommand('/bin/ps', ['-axo', 'pid=,ppid=,comm=,args=']);
+      var psOut = runCommand('/bin/ps', ['-axo', 'pid=,ppid=,args=']);
       var lines = psOut.split('\n');
       for (var p = 0; p < lines.length; p += 1) {
-        var m = /^\s*(\d+)\s+(\d+)\s+(\S+)\s*(.*)$/.exec(lines[p]);
+        var m = /^\s*(\d+)\s+(\d+)\s+(.+)$/.exec(lines[p]);
         if (!m) continue;
-        var pid = Number(m[1]), ppid = Number(m[2]), comm = m[3], args = m[4] || '';
+        var pid = Number(m[1]), ppid = Number(m[2]), args = m[3] || '';
         if (!pid || pid === config.selfPid || pid === myPid || ppid === config.selfPid || ppid === myPid) continue;
-        var base = comm.split('/').pop().toLowerCase();
-        var isProtected = protectedApps.indexOf(base) >= 0;
-        if (!isProtected) {
-          var extHit = matchRegex(comm + ' ' + args, aiExtProcs);
+        var base = executableBase(args);
+        if (!protectedHostRe.test(args)) {
+          var extHit = matchRegex(args, aiExtProcs);
           if (extHit) {
             killPid(pid);
-            out({ t: 'ai-extension', d: base + ' (' + extHit + ')' });
+            out({ t: 'ai-extension', d: (base || 'ext') + ' (' + extHit + ')' });
             continue;
           }
         }
         var cliHit = null;
         if (aiCliBins.indexOf(base) >= 0) cliHit = base;
-        else if (cliRuntimes.indexOf(base) >= 0 && args) {
+        else if (cliRuntimes.indexOf(base) >= 0) {
           var argMatch = matchRegex(args, aiCliArgs);
           if (argMatch) cliHit = base + ': ' + argMatch.replace(/\s+/g, ' ');
         }
@@ -137,6 +167,23 @@ function run(argv) {
     }
 
     var windows = config.blockAi ? visibleWindows() : [];
+    if (config.blockAi && tick % 2 === 0) {
+      for (var w = 0; w < windows.length; w += 1) {
+        var win = windows[w];
+        if (!win.title || win.pid === config.selfPid || win.pid === myPid) continue;
+        var winApp = $.NSRunningApplication.runningApplicationWithProcessIdentifier(win.pid);
+        var winBundle = (!winApp || winApp.isNil()) ? '' : text(winApp.bundleIdentifier).toLowerCase();
+        if (winBundle === self) continue;
+        if (terminals.indexOf(winBundle) >= 0 && matchRegex(win.title, aiTermTitles)) {
+          if (winApp && !winApp.isNil()) winApp.hide;
+          out({ t: 'ai-cli', d: (win.owner ? win.owner + ': ' : '') + win.title });
+        } else if (matchRegex(win.title, aiExtTitles)) {
+          if (winApp && !winApp.isNil()) winApp.hide;
+          out({ t: 'ai-extension', d: (win.owner ? win.owner + ': ' : '') + win.title });
+        }
+      }
+    }
+
     var front = workspace.frontmostApplication;
     var id = front.isNil() ? '' : text(front.bundleIdentifier);
     var name = front.isNil() ? '' : text(front.localizedName);

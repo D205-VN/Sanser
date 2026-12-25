@@ -66,6 +66,24 @@ int main() {
       check(at(3,3)[0]==0,"clipped rectangles still paint inside the frame");
       check(pixels[4*4]==0x7f,"stride padding beyond the width is untouched");
     }
+    {
+      Region full;
+      check(!full.active() && full.outsideRects(0,0,1920,1080).empty(),"full-screen region has no mask");
+      const auto rightHalf=Region::parse("5000,0,5000,10000");
+      check(rightHalf.active(),"sub-region is active");
+      const auto px=rightHalf.toPixels(0,0,1920,1080);
+      check(px.left==960 && px.top==0 && px.right==1920 && px.bottom==1080,"normalized right-half maps to pixels");
+      const auto mask=rightHalf.outsideRects(0,0,1920,1080);
+      check(mask.size()==1 && mask[0].left==0 && mask[0].right==960,"right-half masks only the left half");
+      const auto center=Region::parse("2500,2500,5000,5000");
+      check(center.outsideRects(0,0,1000,1000).size()==4,"center region masks all four surrounding bands");
+      check(Region::contains(px,960,500) && !Region::contains(px,959,500),"contains checks region bounds");
+      const auto clamped=Region::clampPoint(px,100,2000);
+      check(clamped.first==960 && clamped.second==1079,"clampPoint confines drags inside the region");
+      check(Region::overlaps(px,{900,100,1200,400}) && !Region::overlaps(px,{0,0,960,1080}),"overlaps detects windows inside region");
+      for(const char* bad:{"","100,200,300","0,0,400,10000","8000,0,3000,10000","-1,0,5000,5000","0,0,5000,5000,1"})
+        check(throws([&] { (void)Region::parse(bad); }),"invalid region syntax or bounds are rejected");
+    }
     std::cout<<"Blocked apps: identifiers, input gate, Cmd/Alt+Tab escape, output rectangles and masking passed\n";
     return 0;
   } catch(const std::exception& error) { std::cerr<<error.what()<<'\n'; return 1; }

@@ -56,7 +56,7 @@ it('starts an exam with the chosen apps and shows the code, students and violati
   await fireEvent.click(screen.getByRole('button', { name: 'Start exam' }));
   expect(mocks.client.createExamRoom).toHaveBeenCalledWith('Toán 10A', [
     { id: 'com.microsoft.Word', name: 'Microsoft Word' }, { id: 'WINWORD.EXE', name: 'Microsoft Word' }
-  ], true, 2, false);
+  ], true, 2, false, true);
   expect(await screen.findByText('ABC 234')).toBeInTheDocument();
   expect(screen.getByText(/AI app closed · ChatGPT/)).toBeInTheDocument();
   expect(await screen.findByAltText('Screen of Nguyễn An')).toHaveAttribute('src', 'data:image/jpeg;base64,/9j/AAA=');
@@ -97,8 +97,9 @@ it('creates an exam with internet blocking and shows AI CLI/extension violations
   await fireEvent.input(screen.getByLabelText('Exam name'), { target: { value: 'Thi lập trình' } });
   await fireEvent.click(screen.getByRole('switch', { name: 'Block student internet' }));
   await fireEvent.click(screen.getByRole('button', { name: 'Start exam' }));
-  expect(mocks.client.createExamRoom).toHaveBeenCalledWith('Thi lập trình', [], true, 2, true);
+  expect(mocks.client.createExamRoom).toHaveBeenCalledWith('Thi lập trình', [], true, 2, true, true);
   expect(await screen.findByText('Student internet blocked')).toBeInTheDocument();
+  expect(screen.getByText('AI blocked · auto-pauses computer')).toBeInTheDocument();
   expect(screen.getByText(/Firewall/)).toBeInTheDocument();
   expect(screen.getByText(/AI terminal stopped · claude/)).toBeInTheDocument();
   expect(screen.getByText(/AI extension blocked · GitHub Copilot Chat/)).toBeInTheDocument();

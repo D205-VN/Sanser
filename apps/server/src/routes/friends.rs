@@ -24,7 +24,7 @@ use crate::{
     auth::{AuthContext, audit},
     error::{ApiJson, AppError},
     events,
-    models::SessionAccess,
+    models::{SessionAccess, SharedRegion},
     routes::{devices, guest, sessions},
     state::AppState,
     time::now_unix,
@@ -63,6 +63,8 @@ pub struct Friend {
 pub struct SharedComputer {
     host_device_id: String,
     allow_control: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    shared_region: Option<SharedRegion>,
 }
 
 #[derive(Serialize)]
@@ -73,6 +75,8 @@ pub struct FriendComputer {
     platform: String,
     online: bool,
     allow_control: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    shared_region: Option<SharedRegion>,
 }
 
 #[derive(Deserialize)]
@@ -88,6 +92,48 @@ pub struct SetAccessRequest {
     shared: bool,
     #[serde(default)]
     allow_control: bool,
+    #[serde(default)]
+    shared_region: Option<SharedRegion>,
+}
+
+pub fn clean_shared_region(region: Option<SharedRegion>) -> Result<Option<SharedRegion>, AppError> {
+    let Some(region) = region else {
+        return Ok(None);
+    };
+    if region.width < 500
+        || region.height < 500
+        || u32::from(region.x) + u32::from(region.width) > 10_000
+        || u32::from(region.y) + u32::from(region.height) > 10_000
+    {
+        return Err(AppError::Validation(
+            "sharedRegion must stay within 0..10000 and be at least 5% of the screen".into(),
+        ));
+    }
+    if region.x == 0 && region.y == 0 && region.width == 10_000 && region.height == 10_000 {
+        return Ok(None);
+    }
+    let label = region
+        .label
+        .map(|text| {
+            text.chars()
+                .filter(|c| !c.is_control())
+                .take(80)
+                .collect::<String>()
+                .trim()
+                .to_owned()
+        })
+        .filter(|text| !text.is_empty());
+    Ok(Some(SharedRegion {
+        x: region.x,
+        y: region.y,
+        width: region.width,
+        height: region.height,
+        label,
+    }))
+}
+
+fn parse_region(raw: Option<String>) -> Option<SharedRegion> {
+    raw.and_then(|value| serde_json::from_str(&value).ok())
 }
 
 #[derive(Deserialize)]
@@ -322,7 +368,7 @@ pub async fn computers(
     let id = sessions::validate_uuid(&value, "id")?;
     let other = accepted_friend(&state, &auth.user_id, &id).await?;
     let rows = sqlx::query(
-        "SELECT d.id, a.allow_control FROM friend_device_access a \
+        "SELECT d.id, a.allow_control, a.region_json FROM friend_device_access a \
          JOIN devices d ON d.id = a.host_device_id AND d.user_id = a.owner_user_id \
          WHERE a.owner_user_id = $1 AND a.friend_user_id = $2 AND d.guest_grant_id IS NULL \
          ORDER BY lower(d.name), d.id",
@@ -344,6 +390,7 @@ pub async fn computers(
             name: device.name,
             platform: device.platform,
             allow_control: row.try_get("allow_control").map_err(AppError::from_db)?,
+            shared_region: parse_region(row.try_get("region_json").map_err(AppError::from_db)?),
         });
     }
     Ok(Json(items))
@@ -367,9 +414,19 @@ pub async fn set_access(
             "only a computer that can be connected to can be shared".into(),
         ));
     }
+    let region = if request.shared {
+        clean_shared_region(request.shared_region)?
+    } else {
+        None
+    };
+    let region_json = region
+        .as_ref()
+        .map(serde_json::to_string)
+        .transpose()
+        .map_err(|_| AppError::Internal)?;
     let now = now_unix();
-    let previous = sqlx::query_scalar::<_, bool>(
-        "SELECT allow_control FROM friend_device_access WHERE host_device_id = $1 AND friend_user_id = $2 AND owner_user_id = $3",
+    let previous = sqlx::query_as::<_, (bool, Option<String>)>(
+        "SELECT allow_control, region_json FROM friend_device_access WHERE host_device_id = $1 AND friend_user_id = $2 AND owner_user_id = $3",
     )
     .bind(&host_id)
     .bind(&other)
@@ -379,14 +436,15 @@ pub async fn set_access(
     .map_err(AppError::from_db)?;
     if request.shared {
         sqlx::query(
-            "INSERT INTO friend_device_access (owner_user_id, host_device_id, friend_user_id, allow_control, created_at, updated_at) \
-             VALUES ($1, $2, $3, $4, $5, $5) \
-             ON CONFLICT (host_device_id, friend_user_id) DO UPDATE SET allow_control = EXCLUDED.allow_control, updated_at = EXCLUDED.updated_at",
+            "INSERT INTO friend_device_access (owner_user_id, host_device_id, friend_user_id, allow_control, region_json, created_at, updated_at) \
+             VALUES ($1, $2, $3, $4, $5, $6, $6) \
+             ON CONFLICT (host_device_id, friend_user_id) DO UPDATE SET allow_control = EXCLUDED.allow_control, region_json = EXCLUDED.region_json, updated_at = EXCLUDED.updated_at",
         )
         .bind(&auth.user_id)
         .bind(&host_id)
         .bind(&other)
         .bind(request.allow_control)
+        .bind(&region_json)
         .bind(now)
         .execute(&state.pool)
         .await
@@ -402,8 +460,9 @@ pub async fn set_access(
         .await
         .map_err(AppError::from_db)?;
     }
-    let reduced = previous.is_some()
-        && (!request.shared || (previous == Some(true) && !request.allow_control));
+    let reduced = previous.as_ref().is_some_and(|(old_control, old_region)| {
+        !request.shared || (*old_control && !request.allow_control) || old_region != &region_json
+    });
     if reduced {
         end_friend_sessions(&state, &auth.user_id, &other, Some(&host_id)).await?;
     }
@@ -435,7 +494,7 @@ pub async fn connect(
     let host_id = sessions::validate_uuid(&request.host_device_id, "hostDeviceId")?;
     let requester_id = sessions::validate_uuid(&request.requester_device_id, "requesterDeviceId")?;
     let access = sqlx::query(
-        "SELECT a.owner_user_id, a.allow_control FROM friend_device_access a \
+        "SELECT a.owner_user_id, a.allow_control, a.region_json FROM friend_device_access a \
          JOIN friendships f ON f.state = 'accepted' AND ( \
               (f.requester_user_id = a.owner_user_id AND f.addressee_user_id = a.friend_user_id) \
            OR (f.addressee_user_id = a.owner_user_id AND f.requester_user_id = a.friend_user_id)) \
@@ -449,6 +508,7 @@ pub async fn connect(
     .ok_or(AppError::NotFound)?;
     let owner: String = access.try_get("owner_user_id").map_err(AppError::from_db)?;
     let allow_control: bool = access.try_get("allow_control").map_err(AppError::from_db)?;
+    let region_json: Option<String> = access.try_get("region_json").map_err(AppError::from_db)?;
     let requester = devices::fetch_owned(&state, &auth.user_id, &requester_id).await?;
     if requester.device_role != "client" {
         return Err(AppError::Validation(
@@ -579,9 +639,9 @@ pub async fn connect(
         "INSERT INTO connection_sessions \
          (id, user_id, requester_device_id, host_device_id, state, network_mode, quality_profile, \
           requested_codec, selected_transport, created_at, updated_at, accepted_at, ended_at, \
-          disconnect_reason, access_mode, guest_grant_id, guest_name, friend) \
+          disconnect_reason, access_mode, guest_grant_id, guest_name, friend, shared_region_json) \
          VALUES ($1, $2, $3, $4, 'pending', $5, 'auto', 'auto', NULL, $6, $6, NULL, NULL, NULL, \
-                 $7, $8, $9, TRUE)",
+                 $7, $8, $9, TRUE, $10)",
     )
     .bind(&session_id)
     .bind(&owner)
@@ -592,6 +652,7 @@ pub async fn connect(
     .bind(access_mode.as_str())
     .bind(&grant_id)
     .bind(&name)
+    .bind(&region_json)
     .execute(&mut *tx)
     .await
     .map_err(AppError::from_db)?;
@@ -729,7 +790,7 @@ async fn list(state: &AppState, user_id: &str) -> Result<Vec<Friend>, AppError> 
     .await
     .map_err(AppError::from_db)?;
     let shares = sqlx::query(
-        "SELECT friend_user_id, host_device_id, allow_control FROM friend_device_access \
+        "SELECT friend_user_id, host_device_id, allow_control, region_json FROM friend_device_access \
          WHERE owner_user_id = $1 ORDER BY created_at, host_device_id",
     )
     .bind(user_id)
@@ -758,6 +819,9 @@ async fn list(state: &AppState, user_id: &str) -> Result<Vec<Friend>, AppError> 
                             allow_control: share
                                 .try_get("allow_control")
                                 .map_err(AppError::from_db)?,
+                            shared_region: parse_region(
+                                share.try_get("region_json").map_err(AppError::from_db)?,
+                            ),
                         })
                     })
                     .collect::<Result<Vec<_>, AppError>>()?
@@ -861,6 +925,61 @@ mod tests {
         assert_eq!(
             normalize_code(&generated).as_deref(),
             Some(generated.as_str())
+        );
+    }
+
+    #[test]
+    fn shared_regions_validate_bounds_and_collapse_full_screen() {
+        assert_eq!(clean_shared_region(None).ok(), Some(None));
+        assert_eq!(
+            clean_shared_region(Some(SharedRegion {
+                x: 0,
+                y: 0,
+                width: 10_000,
+                height: 10_000,
+                label: Some("Full".into()),
+            }))
+            .ok(),
+            Some(None)
+        );
+        let cleaned = clean_shared_region(Some(SharedRegion {
+            x: 5_000,
+            y: 0,
+            width: 5_000,
+            height: 10_000,
+            label: Some("  VS Code\n ".into()),
+        }))
+        .ok()
+        .flatten();
+        assert_eq!(
+            cleaned,
+            Some(SharedRegion {
+                x: 5_000,
+                y: 0,
+                width: 5_000,
+                height: 10_000,
+                label: Some("VS Code".into()),
+            })
+        );
+        assert!(
+            clean_shared_region(Some(SharedRegion {
+                x: 8_000,
+                y: 0,
+                width: 3_000,
+                height: 10_000,
+                label: None,
+            }))
+            .is_err()
+        );
+        assert!(
+            clean_shared_region(Some(SharedRegion {
+                x: 0,
+                y: 0,
+                width: 400,
+                height: 10_000,
+                label: None,
+            }))
+            .is_err()
         );
     }
 }

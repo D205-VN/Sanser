@@ -27,6 +27,7 @@
   let title = $state('');
   let hours = $state(2);
   let blockAi = $state(true);
+  let autoPauseAi = $state(true);
   let blockNetwork = $state(false);
   let allowed = $state<ExamApp[]>([]);
   let running = $state<ExamApp[]>([]);
@@ -122,7 +123,7 @@
     if (!client || !title.trim()) return;
     busy = true; error = null;
     try {
-      room = await client.createExamRoom(title.trim(), allowed, blockAi, hours, blockNetwork);
+      room = await client.createExamRoom(title.trim(), allowed, blockAi, hours, blockNetwork, autoPauseAi);
       focused = null;
       screens = {};
       screensSince = 0;
@@ -176,15 +177,23 @@
   async function saveApps(
     next: ExamApp[],
     nextBlockAi = room?.blockAi ?? blockAi,
-    nextBlockNetwork = room?.blockNetwork ?? blockNetwork
+    nextBlockNetwork = room?.blockNetwork ?? blockNetwork,
+    nextAutoPauseAi = room?.autoPauseAi ?? autoPauseAi
   ): Promise<void> {
     allowed = next;
     blockAi = nextBlockAi;
     blockNetwork = nextBlockNetwork;
+    autoPauseAi = nextAutoPauseAi;
     const client = session.client();
     if (!client || !room || room.state !== 'open') return;
-    try { room = await client.updateExamRoom(room.id, { allowedApps: next, blockAi: nextBlockAi, blockNetwork: nextBlockNetwork }); }
-    catch (cause) { fail(cause, 'Unable to change the allowed apps'); }
+    try {
+      room = await client.updateExamRoom(room.id, {
+        allowedApps: next,
+        blockAi: nextBlockAi,
+        blockNetwork: nextBlockNetwork,
+        autoPauseAi: nextAutoPauseAi
+      });
+    } catch (cause) { fail(cause, 'Unable to change the allowed apps'); }
   }
 
   function togglePreset(apps: ExamApp[]): void {
@@ -262,7 +271,7 @@
     </div>
     <div class="room-rules">
       <span>{$t('Allowed apps')}: {room.allowedApps.length ? [...new Set(room.allowedApps.map((app) => app.name))].join(', ') : $t('Sanser only')}</span>
-      <span>{room.blockAi ? $t('AI apps, terminals and extensions blocked') : $t('AI not blocked')}</span>
+      <span>{room.blockAi ? (room.autoPauseAi !== false ? $t('AI blocked · auto-pauses computer') : $t('AI apps, terminals and extensions blocked')) : $t('AI not blocked')}</span>
       <span>{room.blockNetwork ? $t('Student internet blocked') : $t('Internet allowed')}</span>
       <span>{$t('Ends by itself at {time}', { time: time(room.expiresAt) })}</span>
     </div>
@@ -276,7 +285,7 @@
     {/if}
     <details class="room-settings">
       <summary>{$t('Change allowed apps')}</summary>
-      {@render appPicker(room.allowedApps, room.blockAi, room.blockNetwork === true)}
+      {@render appPicker(room.allowedApps, room.blockAi, room.blockNetwork === true, room.autoPauseAi !== false)}
     </details>
   </article>
 
@@ -327,12 +336,12 @@
     <div class="field"><label for="exam-hours">{$t('Longest duration')}</label>
       <select id="exam-hours" class="select" bind:value={hours}>{#each [1, 2, 3, 4, 6, 8] as value (value)}<option value={value}>{$t('{count} hours', { count: value })}</option>{/each}</select>
     </div>
-    {@render appPicker(allowed, blockAi, blockNetwork)}
+    {@render appPicker(allowed, blockAi, blockNetwork, autoPauseAi)}
     <div class="button-row"><button class="button primary" disabled={busy || !title.trim()}>{busy ? $t('Starting…') : $t('Start exam')}</button></div>
   </form>
 {/if}
 
-{#snippet appPicker(current: ExamApp[], aiBlocked: boolean, networkBlocked: boolean)}
+{#snippet appPicker(current: ExamApp[], aiBlocked: boolean, networkBlocked: boolean, pauseOnAi: boolean)}
   <div class="stack app-picker">
     <div><strong>{$t('Allowed apps')}</strong><p class="card-subtitle">{$t('Students can use only these apps. With none, they see only Sanser.')}</p></div>
     <div class="presets">
@@ -357,8 +366,9 @@
       <input class="input" bind:value={manual} placeholder={$t('Or type an app: com.example.App or app.exe')} aria-label={$t('App identifier')} onkeydown={(event) => { if (event.key === 'Enter') { event.preventDefault(); addManual(); } }} />
       <button type="button" class="button" disabled={!manual.trim()} onclick={addManual}>{$t('Add')}</button>
     </div>
-    <Toggle checked={aiBlocked} label={$t('Block AI')} description={$t('Close ChatGPT, Claude, Gemini, Copilot, AI terminals and AI extensions, and flag AI websites.')} onchange={(value) => void saveApps(current, value, networkBlocked)} />
-    <Toggle checked={networkBlocked} label={$t('Block student internet')} description={$t('Cut internet access on student computers except for Sanser.')} onchange={(value) => void saveApps(current, aiBlocked, value)} />
+    <Toggle checked={aiBlocked} label={$t('Block AI')} description={$t('Close ChatGPT, Claude, Gemini, Copilot, AI terminals and AI extensions, and flag AI websites.')} onchange={(value) => void saveApps(current, value, networkBlocked, pauseOnAi)} />
+    <Toggle checked={aiBlocked && pauseOnAi} disabled={!aiBlocked} label={$t('Auto-pause computer when AI is detected')} description={$t('Automatically lock the student computer until you let them continue if any AI app, AI terminal, AI extension or AI website is detected.')} onchange={(value) => void saveApps(current, aiBlocked, networkBlocked, value)} />
+    <Toggle checked={networkBlocked} label={$t('Block student internet')} description={$t('Cut internet access on student computers except for Sanser.')} onchange={(value) => void saveApps(current, aiBlocked, value, pauseOnAi)} />
   </div>
 {/snippet}
 

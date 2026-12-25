@@ -62,6 +62,8 @@ struct Options {
   // Host-local blocked apps (--blocked-app, repeated): hidden from capture
   // and not usable remotely. Never set by the viewer. See blocked_apps_policy.h.
   sanser::blocked::List blockedApps;
+  // Optional host shared screen region (--shared-region x,y,w,h in 0..10000).
+  sanser::blocked::Region sharedRegion;
   // Optional chat/annotation lane. Enabled whenever the shell owns stdin.
   bool collab = false;
   // Source label for collab records: the sharing viewer id, or "-" for a single peer.

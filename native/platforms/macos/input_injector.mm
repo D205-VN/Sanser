@@ -84,9 +84,15 @@ void MacInputInjector::apply(const Input& input) {
     if(event) CGEventSetLocation(event,point_);
     emit(event); return;
   }
-  CGRect bounds; { std::lock_guard lock(boundsMutex_); bounds=bounds_; }
+  CGRect bounds; blocked::Region region; { std::lock_guard lock(boundsMutex_); bounds=bounds_; region=region_; }
   point_=CGPointMake(bounds.origin.x+input.x/65535.0*std::max(0.0,bounds.size.width-1),
                      bounds.origin.y+input.y/65535.0*std::max(0.0,bounds.size.height-1));
+  if(region.active()) {
+    const auto allowed=region.toPixels(static_cast<long>(bounds.origin.x),static_cast<long>(bounds.origin.y),
+                                       static_cast<long>(bounds.size.width),static_cast<long>(bounds.size.height));
+    const auto clamped=blocked::Region::clampPoint(allowed,static_cast<long>(point_.x),static_cast<long>(point_.y));
+    point_=CGPointMake(clamped.first,clamped.second);
+  }
   CGMouseButton button=kCGMouseButtonLeft; CGEventType type=kCGEventMouseMoved;
   if(input.kind==Input::Button) {
     if(input.code>2) return;

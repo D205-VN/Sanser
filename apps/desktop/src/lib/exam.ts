@@ -10,6 +10,7 @@ export interface ExamRoom {
   code: string;
   allowedApps: ExamApp[];
   blockAi: boolean;
+  autoPauseAi?: boolean;
   blockNetwork?: boolean;
   state: 'open' | 'ended';
   createdAt: number;
@@ -74,6 +75,7 @@ export interface ExamPolicy {
   memberState: 'active' | 'paused' | 'removed';
   allowedApps: ExamApp[];
   blockAi: boolean;
+  autoPauseAi?: boolean;
   blockNetwork?: boolean;
   heartbeatSeconds: number;
   screenSeconds: number;
@@ -140,7 +142,12 @@ export function examLocked(policy: ExamPolicy | null): boolean {
   return policy !== null && policy.roomState === 'open' && policy.memberState !== 'removed';
 }
 
-/** Apps the guard keeps in front. Pausing leaves only Sanser itself. */
+/**Apps the guard keeps in front. Pausing leaves only Sanser itself. */
 export function guardApps(policy: ExamPolicy): string[] {
   return policy.memberState === 'paused' ? [] : policy.allowedApps.map((app) => app.id);
+}
+
+/** True for violations caused by AI usage (app, site, terminal or extension). */
+export function isAiViolationKind(kind: ExamViolationKind): boolean {
+  return kind === 'ai-app' || kind === 'ai-site' || kind === 'ai-cli' || kind === 'ai-extension';
 }

@@ -7757,6 +7757,7 @@ int main(int argc, char** argv) {
     // overlay lives for the process: Windows removes it on exit or crash.
     bool privacyScreen=false, privacyBlockInput=false;
     sanser::blocked::List blockedApps;
+    sanser::blocked::Region sharedRegion;
     std::vector<char*> legacyArgs;
     for (int i = 0; i < argc; ++i) {
       const std::string_view arg(argv[i]);
@@ -7767,9 +7768,14 @@ int main(int argc, char** argv) {
         blockedApps.add(argv[++i]);
         continue;
       }
+      if (i > 0 && arg == "--shared-region") {
+        if (i + 1 >= argc) throw std::runtime_error("Missing --shared-region value");
+        sharedRegion = sanser::blocked::Region::parse(argv[++i]);
+        continue;
+      }
       legacyArgs.push_back(argv[i]);
     }
-    sanser::blocked::configureWindows(blockedApps);
+    sanser::blocked::configureWindows(blockedApps, sharedRegion);
     Options options = parseOptions(static_cast<int>(legacyArgs.size()), legacyArgs.data());
     std::unique_ptr<sanser::desktop::WindowsPrivacyScreen> privacy;
     if (privacyScreen && options.encodePipe) {
@@ -7794,9 +7800,10 @@ int main(int argc, char** argv) {
 
     DesktopDuplicator duplicator;
     duplicator.initialize(options.adapterIndex, options.outputIndex);
-    if (!blockedApps.empty()) {
+    sanser::blocked::setWindowsOutputBounds(duplicator.left(), duplicator.top(), duplicator.width(), duplicator.height());
+    if (sanser::blocked::windowsEnabled()) {
       duplicator.setMaskProvider([] { return sanser::blocked::windowsMask(); });
-      std::cerr << "SNBLOCKED apps=" << blockedApps.size() << " platform=windows path=legacy\n";
+      std::cerr << "SNBLOCKED apps=" << blockedApps.size() << " region=" << (sharedRegion.active() ? 1 : 0) << " platform=windows path=legacy\n";
     }
     {
       std::lock_guard<std::mutex> lock(gInputBoundsMutex);

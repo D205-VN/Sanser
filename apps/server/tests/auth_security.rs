@@ -1458,14 +1458,27 @@ async fn friends_connect_only_to_shared_computers_and_lose_them_when_unshared() 
         StatusCode::NOT_FOUND
     );
 
-    let (status, shared) = put(access_path.clone(), share(false), alice.host_access.clone()).await;
+    let (status, shared) = put(
+        access_path.clone(),
+        json!({
+            "hostDeviceId": alice.host_device,
+            "shared": true,
+            "allowControl": false,
+            "sharedRegion": {"x": 5000, "y": 0, "width": 5000, "height": 10000, "label": "Right half"}
+        }),
+        alice.host_access.clone(),
+    )
+    .await;
     assert_eq!(status, StatusCode::OK, "{shared}");
     assert_eq!(shared["shared"][0]["allowControl"], false);
+    assert_eq!(shared["shared"][0]["sharedRegion"]["x"], 5000);
+    assert_eq!(shared["shared"][0]["sharedRegion"]["label"], "Right half");
     let (_, computers) = server
         .get(&format!("/api/v2/friends/{friendship}/computers"), &bob)
         .await;
     assert_eq!(computers[0]["id"], alice.host_device.as_str());
     assert_eq!(computers[0]["online"], true);
+    assert_eq!(computers[0]["sharedRegion"]["width"], 5000);
     assert_eq!(
         connect(carol.clone(), carol_client).await.0,
         StatusCode::NOT_FOUND
@@ -1480,6 +1493,7 @@ async fn friends_connect_only_to_shared_computers_and_lose_them_when_unshared() 
     assert_eq!(status, StatusCode::CREATED, "{joined}");
     assert_eq!(joined["session"]["accessMode"], "view-only");
     assert_eq!(joined["session"]["guest"]["friend"], true);
+    assert_eq!(joined["session"]["sharedRegion"]["x"], 5000);
     let session_id = joined["session"]["id"].as_str().unwrap().to_owned();
     let friend_token = token(&joined);
     // The friend token reaches only that session, never an account API.

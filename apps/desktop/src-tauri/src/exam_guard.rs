@@ -31,7 +31,7 @@ use crate::error::DesktopError;
 const INTERVAL_MS: u32 = 350;
 const MAX_QUEUED: usize = 50;
 /// Longest exam (8 h) plus 1 h margin for the elevated firewall watchdog.
-#[cfg(windows)]
+#[cfg(any(target_os = "macos", windows))]
 const FIREWALL_MAX_SECONDS: u64 = 9 * 3600;
 
 /// Words that mark an AI app by bundle identifier, file name or app name.
@@ -149,8 +149,8 @@ const AI_EXT_PROCS: [&str; 5] = [
 /// Window titles of browser/IDE AI extension popups, detached panels and sidebars.
 const AI_EXT_TITLES: [&str; 3] = [
     r"(chrome|edge|moz)-extension://",
-    r"(^|[-–—|:] *)(extension|tiện ích)\s*:\s*.*(ai|gpt|claude|gemini|copilot|monica|sider|merlin|harpa|maxai|perplexity|deepseek|grok|codeium|tabnine|cody|cline|continue|quillbot|blackbox)",
-    r"(^|[-–—|:] *)(monica(\s+ai)?|sider(\s+ai)?|harpa(\s+ai)?|merlin(\s+ai)?|maxai(\.me)?|blackbox\s*ai|codeium|tabnine|sourcegraph\s*cody|github\s*copilot(\s*chat)?|copilot\s*chat|cline|roo\s*code|kilo\s*code|claude\s*(dev|code)|gemini\s*code\s*assist|augment\s*code|amazon\s*q)( *[-–—|:]|$)",
+    r"(^|[-–—|:] *)(extension|tiện ích)\s*:\s*.*(ai|gpt|claude|gemini|copilot|codex|monica|sider|merlin|harpa|maxai|perplexity|deepseek|grok|codeium|tabnine|cody|cline|continue|quillbot|blackbox)",
+    r"(^|[-–—|:] *)(monica(\s+ai)?|sider(\s+ai)?|harpa(\s+ai)?|merlin(\s+ai)?|maxai(\.me)?|blackbox\s*ai|codeium|tabnine|sourcegraph\s*cody|github\s*copilot(\s*chat)?|copilot\s*chat|cline|roo\s*code|kilo\s*code|claude\s*(dev|code)|codex|gemini\s*code\s*assist|augment\s*code|amazon\s*q)( *[-–—|:]|$)",
 ];
 
 /// In front without being a violation: lock screen, password prompts, menus.
@@ -463,7 +463,50 @@ fn ensure_firewall_block(hosts: &[String]) {
     });
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+fn ensure_firewall_block(hosts: &[String]) {
+    use base64::Engine;
+    if hosts.is_empty() {
+        return;
+    }
+    let dir = state_dir();
+    let _ = std::fs::create_dir_all(&dir);
+    let _ = std::fs::remove_file(dir.join("firewall-stop"));
+    if let Ok(meta) = std::fs::metadata(dir.join("firewall-alive"))
+        && let Ok(modified) = meta.modified()
+        && modified.elapsed().is_ok_and(|age| age.as_secs() < 8)
+    {
+        return;
+    }
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    let deadline = now + FIREWALL_MAX_SECONDS;
+    let pid = std::process::id();
+    let script_b64 = base64::engine::general_purpose::STANDARD
+        .encode(include_str!("exam_guard/firewall_macos.sh"));
+    let dir_str = dir.to_string_lossy().replace('\'', "'\\''");
+    let host_args = hosts
+        .iter()
+        .map(|h| format!("'{}'", h.replace('\'', "")))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let shell_cmd = format!(
+        "/usr/bin/base64 -D <<'SANSER_EOF' | /bin/sh -s -- '{dir_str}' {pid} {deadline} {host_args} >/dev/null 2>&1 &\n{script_b64}\nSANSER_EOF"
+    );
+    let escaped = shell_cmd.replace('\\', "\\\\").replace('"', "\\\"");
+    let apple_script = format!("do shell script \"{escaped}\" with administrator privileges");
+    std::thread::spawn(move || {
+        let _ = Command::new("/usr/bin/osascript")
+            .args(["-e", &apple_script])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    });
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
 fn ensure_firewall_block(_hosts: &[String]) {}
 
 /// Restores the user's proxy and signals the firewall watchdog to remove its rule.
@@ -491,7 +534,16 @@ pub(crate) fn stop_network_block() {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+pub(crate) fn stop_network_block() {
+    let dir = state_dir();
+    if dir.join("firewall-alive").exists() || dir.join("firewall-on").exists() {
+        let _ = std::fs::create_dir_all(&dir);
+        let _ = std::fs::write(dir.join("firewall-stop"), b"stop");
+    }
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
 pub(crate) fn stop_network_block() {}
 
 /// Startup safety net: if Sanser lost power during an exam, restore any saved

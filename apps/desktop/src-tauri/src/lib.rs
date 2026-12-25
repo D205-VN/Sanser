@@ -159,6 +159,7 @@ fn app_invoke(invoke: tauri::ipc::Invoke<tauri::Wry>) -> bool {
         windows_uac::configure_windows_uac,
         commands::get_runtime_status,
         running_apps::list_running_apps,
+        running_apps::list_open_windows,
         exam_guard::exam_guard_apply,
         exam_guard::exam_guard_report,
         exam_guard::exam_guard_stop,

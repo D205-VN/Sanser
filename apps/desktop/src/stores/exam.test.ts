@@ -183,3 +183,20 @@ it('enforces internet blocking and reports AI terminal, AI extension and network
     ]
   });
 });
+
+it('automatically pauses the student computer immediately when AI is detected', async () => {
+  const seat = createExamSeat();
+  mocks.client.joinExam.mockResolvedValue(policy({ autoPauseAi: true }));
+  mocks.report.mockResolvedValue({
+    running: true,
+    foregroundApp: 'Code',
+    network: 'off',
+    violations: [{ kind: 'ai-extension', detail: 'Code: Codex' }]
+  });
+  // Even if the heartbeat takes time or the server answers paused next, local pause fires at once.
+  mocks.client.examHeartbeat.mockResolvedValue(policy({ autoPauseAi: true, memberState: 'paused' }));
+  await seat.join('ABC234', 'An', 'device-1');
+  await vi.advanceTimersByTimeAsync(600);
+  expect(mocks.apply).toHaveBeenLastCalledWith([], true, true, false, 'https://api.sanser.app');
+  expect(get(seat).policy?.memberState).toBe('paused');
+});

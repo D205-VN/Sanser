@@ -4025,7 +4025,7 @@
       "application/json": {
        "schema": {
         "type": "object",
-        "description": "title, allowedApps [{id,name}], blockAi, blockNetwork, hours (1-8)."
+        "description": "title, allowedApps [{id,name}], blockAi, autoPauseAi, blockNetwork, hours (1-8)."
        }
       }
      }
@@ -4188,7 +4188,7 @@
       "application/json": {
        "schema": {
         "type": "object",
-        "description": "allowedApps, blockAi, blockNetwork (all optional)."
+        "description": "allowedApps, blockAi, autoPauseAi, blockNetwork (all optional)."
        }
       }
      }
@@ -7744,6 +7744,9 @@
      },
      "allowControl": {
       "type": "boolean"
+     },
+     "sharedRegion": {
+      "type": "object"
      }
     },
     "required": [
@@ -7779,6 +7782,9 @@
      "allowControl": {
       "type": "boolean",
       "default": false
+     },
+     "sharedRegion": {
+      "type": "object"
      }
     },
     "required": [

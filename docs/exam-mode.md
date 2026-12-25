@@ -7,7 +7,8 @@ Sanser account and computer with a 6-character code.
 
 - **Start an exam**: name, longest duration (1–8 h, then the room ends by
   itself), allowed apps (presets carry both the macOS bundle id and the Windows
-  `.exe`, or add any app), **Block AI**, and **Block student internet**.
+  `.exe`, or add any app), **Block AI**, **Auto-pause computer when AI is
+  detected**, and **Block student internet**.
 - The room shows the code, a grid of student screens (refreshed every second,
   each picture arriving only when that screen changed), the app each student
   has in front, a violation count and a violation feed.
@@ -39,8 +40,11 @@ While the room is open and the student is not removed:
   (GitHub Copilot, Cline, Roo Code, Codeium, Tabnine, Cody, Monica, Sider,
   `chrome-extension://` popups…) are closed (`ai-extension`) without crashing
   an allowed IDE or browser; and window titles of AI websites are reported
-  (`ai-site`) while Sanser jumps in front. On macOS reading window titles needs
-  Screen Recording permission, which screenshots need anyway.
+  (`ai-site`) while Sanser jumps in front. When **Auto-pause computer when AI is
+  detected** is on (the default), any `ai-app`, `ai-cli`, `ai-extension` or
+  `ai-site` violation automatically pauses that student computer (full-screen
+  lock) until the supervisor clicks **Let them continue**. On macOS reading
+  window titles needs Screen Recording permission, which screenshots need anyway.
 - With Block student internet (Windows), Sanser saves the user's proxy settings
   and routes outbound traffic to a closed local port while keeping `<local>`,
   `localhost` and the Sanser server hostname on the bypass list (`proxy`). If

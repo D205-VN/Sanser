@@ -2,9 +2,10 @@
   import { t, tk } from '../lib/i18n';
   import { onMount } from 'svelte';
   import Icon from '../components/Icon.svelte';
+  import FriendRegionModal from '../components/FriendRegionModal.svelte';
   import StatusPill from '../components/StatusPill.svelte';
-  import { normalizeFriendCode, shareLevel, shareableComputers, sortFriends, type ShareLevel } from '../lib/friends';
-  import type { Device, Friend, FriendComputer, RuntimeStatus } from '../lib/types';
+  import { normalizeFriendCode, regionSummary, shareLevel, shareableComputers, sharedRegion, sortFriends, type ShareLevel } from '../lib/friends';
+  import type { Device, Friend, FriendComputer, RuntimeStatus, SharedRegion } from '../lib/types';
   import { connection } from '../stores/connection';
   import { host } from '../stores/host';
   import { preferences } from '../stores/preferences';
@@ -16,6 +17,8 @@
   let code = $state('');
   let friends = $state<Friend[]>([]);
   let myComputers = $state<Device[]>([]);
+  let localComputerId = $state<string | null>(null);
+  let editingRegion = $state<{ friendId: string; deviceId: string } | null>(null);
   let theirComputers = $state<Record<string, FriendComputer[]>>({});
   let friendCode = $state('');
   let loading = $state(true);
@@ -48,6 +51,7 @@
       if (!alive()) return;
       friendCode = overview.code;
       friends = overview.friends;
+      localComputerId = devices.items.find((item) => item.id === $presence.deviceId)?.computerId ?? null;
       myComputers = shareableComputers(devices.items);
       const accepted = overview.friends.filter((friend) => friend.state === 'accepted');
       const lists = await Promise.all(accepted.map((friend) => client.friendComputers(friend.id).catch(() => [] as FriendComputer[])));
@@ -100,7 +104,28 @@
   function setLevel(friend: Friend, device: Device, level: ShareLevel): void {
     const client = session.client();
     if (!client) return;
-    void act(`${friend.id}:${device.id}`, () => client.setFriendAccess(friend.id, device.id, level !== 'none', level === 'control'));
+    const region = level !== 'none' ? sharedRegion(friend, device.id) : null;
+    void act(`${friend.id}:${device.id}`, () => client.setFriendAccess(friend.id, device.id, level !== 'none', level === 'control', region));
+  }
+
+  function isThisComputer(device: Device): boolean {
+    return device.id === $host.deviceId || (localComputerId !== null && device.computerId === localComputerId);
+  }
+
+  function saveRegion(friend: Friend, device: Device, region: SharedRegion | null): void {
+    const client = session.client();
+    const level = shareLevel(friend, device.id);
+    if (!client || level === 'none') return;
+    void act(
+      `${friend.id}:${device.id}:region`,
+      async () => {
+        await client.setFriendAccess(friend.id, device.id, true, level === 'control', region);
+        editingRegion = null;
+      },
+      region
+        ? $t('Shared working region saved for {name} on {computer}.', { name: friend.name, computer: device.name })
+        : $t('Full screen restored for {name} on {computer}.', { name: friend.name, computer: device.name })
+    );
   }
 
   async function copyCode(): Promise<void> {
@@ -216,7 +241,7 @@
                     {#each theirComputers[friend.id] ?? [] as computer (computer.id)}
                       {@const block = connectBlock(computer)}
                       <div>
-                        <span><strong>{computer.name}</strong><span>{computer.allowControl ? $t('View and control') : $t('View only')}</span></span>
+                        <span><strong>{computer.name}</strong><span>{computer.allowControl ? $t('View and control') : $t('View only')}{computer.sharedRegion ? ` · ${$t('Shared region: {summary}', { summary: regionSummary(computer.sharedRegion) })}` : ''}</span></span>
                         <span class="button-row">
                           <StatusPill state={computer.online ? 'online' : 'offline'} label={computer.online ? $t('Online') : $t('Offline')} />
                           <button class="button small primary" title={block ? $t(block) : undefined} disabled={block !== null || busyId !== null} onclick={() => connect(computer)}>{busyId === computer.id ? $t('Connecting…') : $t('Connect')}</button>
@@ -233,11 +258,23 @@
                 {:else}
                   <div class="security-list">
                     {#each myComputers as device (device.id)}
+                      {@const level = shareLevel(friend, device.id)}
+                      {@const region = sharedRegion(friend, device.id)}
                       <div>
-                        <span><strong>{device.name}</strong></span>
-                        <select class="input share-select" aria-label={$t('Access for {name} on {computer}', { name: friend.name, computer: device.name })} value={shareLevel(friend, device.id)} disabled={busyId !== null} onchange={(event) => setLevel(friend, device, (event.currentTarget as HTMLSelectElement).value as ShareLevel)}>
-                          {#each levels as level (level.value)}<option value={level.value}>{$t(level.label)}</option>{/each}
-                        </select>
+                        <span>
+                          <strong>{device.name}</strong>
+                          {#if level !== 'none'}
+                            <span>{region ? $t('Shared region: {summary}', { summary: regionSummary(region) }) : $t('Full screen')}</span>
+                          {/if}
+                        </span>
+                        <span class="button-row">
+                          {#if level !== 'none'}
+                            <button type="button" class="button small" disabled={busyId !== null} onclick={() => { editingRegion = { friendId: friend.id, deviceId: device.id }; }}>{$t('Choose region')}</button>
+                          {/if}
+                          <select class="input share-select" aria-label={$t('Access for {name} on {computer}', { name: friend.name, computer: device.name })} value={level} disabled={busyId !== null} onchange={(event) => setLevel(friend, device, (event.currentTarget as HTMLSelectElement).value as ShareLevel)}>
+                            {#each levels as option (option.value)}<option value={option.value}>{$t(option.label)}</option>{/each}
+                          </select>
+                        </span>
                       </div>
                     {/each}
                   </div>
@@ -249,6 +286,22 @@
         </article>
       {/each}
     </div>
+  {/if}
+
+  {#if editingRegion}
+    {@const activeFriend = friends.find((item) => item.id === editingRegion?.friendId)}
+    {@const activeDevice = myComputers.find((item) => item.id === editingRegion?.deviceId)}
+    {#if activeFriend && activeDevice}
+      <FriendRegionModal
+        friendName={activeFriend.name}
+        computerName={activeDevice.name}
+        isLocalComputer={isThisComputer(activeDevice)}
+        initialRegion={sharedRegion(activeFriend, activeDevice.id)}
+        saving={busyId === `${activeFriend.id}:${activeDevice.id}:region`}
+        onsave={(next) => saveRegion(activeFriend, activeDevice, next)}
+        onclose={() => { editingRegion = null; }}
+      />
+    {/if}
   {/if}
 </section>
 

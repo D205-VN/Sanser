@@ -67,6 +67,10 @@ const CLIENT_VIOLATIONS: [&str; 9] = [
 /// How the student computer enforces the internet block, as it reports it.
 const NETWORK_MODES: [&str; 3] = ["firewall", "proxy", "off"];
 
+fn is_ai_violation(kind: &str) -> bool {
+    matches!(kind, "ai-app" | "ai-site" | "ai-cli" | "ai-extension")
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AllowedApp {
@@ -82,6 +86,9 @@ pub struct CreateRoom {
     allowed_apps: Vec<AllowedApp>,
     #[serde(default = "yes")]
     block_ai: bool,
+    /// Automatically pause a student computer when AI usage is detected.
+    #[serde(default = "yes")]
+    auto_pause_ai: bool,
     /// Cut student computers off the internet except the Sanser server.
     #[serde(default)]
     block_network: bool,
@@ -100,6 +107,7 @@ fn default_hours() -> i64 {
 pub struct UpdateRoom {
     allowed_apps: Option<Vec<AllowedApp>>,
     block_ai: Option<bool>,
+    auto_pause_ai: Option<bool>,
     block_network: Option<bool>,
 }
 
@@ -171,6 +179,7 @@ pub struct RoomSummary {
     code: String,
     allowed_apps: Vec<AllowedApp>,
     block_ai: bool,
+    auto_pause_ai: bool,
     block_network: bool,
     state: String,
     created_at: i64,
@@ -254,6 +263,8 @@ pub struct Policy {
     member_state: String,
     allowed_apps: Vec<AllowedApp>,
     block_ai: bool,
+    /// Automatically pause this computer when AI usage is detected.
+    auto_pause_ai: bool,
     /// Cut this computer off the internet except the Sanser server.
     block_network: bool,
     heartbeat_seconds: u32,
@@ -416,6 +427,7 @@ fn row_to_room(row: &sqlx::postgres::PgRow) -> Result<RoomSummary, AppError> {
                 .map_err(AppError::from_db)?,
         ),
         block_ai: row.try_get("block_ai").map_err(AppError::from_db)?,
+        auto_pause_ai: row.try_get("auto_pause_ai").map_err(AppError::from_db)?,
         block_network: row.try_get("block_network").map_err(AppError::from_db)?,
         state: row.try_get("state").map_err(AppError::from_db)?,
         created_at: row.try_get("created_at").map_err(AppError::from_db)?,
@@ -524,8 +536,8 @@ pub async fn create(
     for _ in 0..8 {
         let inserted = sqlx::query(
             "INSERT INTO exam_rooms (id, owner_user_id, title, code, allowed_apps_json, block_ai, created_at, updated_at, expires_at, \
-             unlock_code, unlock_salt, unlock_hash, block_network) \
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$7,$8,$9,$10,$11,$12) ON CONFLICT DO NOTHING",
+             unlock_code, unlock_salt, unlock_hash, block_network, auto_pause_ai) \
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$7,$8,$9,$10,$11,$12,$13) ON CONFLICT DO NOTHING",
         )
         .bind(&id)
         .bind(&auth.user_id)
@@ -539,6 +551,7 @@ pub async fn create(
         .bind(&unlock_salt)
         .bind(&unlock_hash)
         .bind(request.block_network)
+        .bind(request.auto_pause_ai)
         .execute(&state.pool)
         .await
         .map_err(AppError::from_db)?;
@@ -600,13 +613,14 @@ pub async fn update(
     };
     let apps_json = serde_json::to_string(&apps).map_err(|_| AppError::Internal)?;
     sqlx::query(
-        "UPDATE exam_rooms SET allowed_apps_json=$1, block_ai=$2, updated_at=$3, block_network=$5 WHERE id=$4",
+        "UPDATE exam_rooms SET allowed_apps_json=$1, block_ai=$2, updated_at=$3, block_network=$5, auto_pause_ai=$6 WHERE id=$4",
     )
     .bind(apps_json)
     .bind(request.block_ai.unwrap_or(room.block_ai))
     .bind(now_unix())
     .bind(&room.id)
     .bind(request.block_network.unwrap_or(room.block_network))
+    .bind(request.auto_pause_ai.unwrap_or(room.auto_pause_ai))
     .execute(&state.pool)
     .await
     .map_err(AppError::from_db)?;
@@ -811,7 +825,7 @@ pub async fn join(
 async fn policy(state: &AppState, user_id: &str, member_id: &str) -> Result<Policy, AppError> {
     let row = sqlx::query(
         "SELECT m.id AS member_id, m.state AS member_state, r.id AS room_id, r.title, r.state AS room_state, \
-         r.expires_at, r.allowed_apps_json, r.block_ai, r.block_network, r.unlock_salt, r.unlock_hash, u.display_name AS supervisor_name \
+         r.expires_at, r.allowed_apps_json, r.block_ai, r.auto_pause_ai, r.block_network, r.unlock_salt, r.unlock_hash, u.display_name AS supervisor_name \
          FROM exam_members m JOIN exam_rooms r ON r.id = m.room_id JOIN users u ON u.id = r.owner_user_id \
          WHERE m.id=$1 AND m.user_id=$2",
     )
@@ -846,6 +860,7 @@ async fn policy(state: &AppState, user_id: &str, member_id: &str) -> Result<Poli
                 .map_err(AppError::from_db)?,
         ),
         block_ai: row.try_get("block_ai").map_err(AppError::from_db)?,
+        auto_pause_ai: row.try_get("auto_pause_ai").map_err(AppError::from_db)?,
         block_network: row.try_get("block_network").map_err(AppError::from_db)?,
         heartbeat_seconds: if watched {
             WATCHED_SECONDS
@@ -884,7 +899,7 @@ pub async fn unlock(
     {
         return Err(AppError::RateLimited);
     }
-    let current = policy(&state, &auth.user_id, &member_id).await?;
+    let mut current = policy(&state, &auth.user_id, &member_id).await?;
     if current.room_state != "open" || current.member_state == "removed" {
         return Ok(Json(current));
     }
@@ -938,7 +953,7 @@ pub async fn heartbeat(
             "too many violations in one heartbeat".into(),
         ));
     }
-    let current = policy(&state, &auth.user_id, &member_id).await?;
+    let mut current = policy(&state, &auth.user_id, &member_id).await?;
     if current.room_state != "open" || current.member_state == "removed" {
         return Ok(Json(current));
     }
@@ -975,19 +990,28 @@ pub async fn heartbeat(
         .network
         .as_deref()
         .filter(|value| NETWORK_MODES.contains(value));
+    let auto_pause = current.block_ai
+        && current.auto_pause_ai
+        && current.member_state == "active"
+        && violations.iter().any(|(kind, _)| is_ai_violation(kind));
     let mut transaction = state.pool.begin().await.map_err(AppError::from_db)?;
     sqlx::query(
         "UPDATE exam_members SET last_seen_at=$1, foreground_app=COALESCE($2, foreground_app), \
-         violation_count = violation_count + $3, network_mode=COALESCE($5, network_mode) WHERE id=$4",
+         violation_count = violation_count + $3, network_mode=COALESCE($5, network_mode), \
+         state = CASE WHEN $6 AND state = 'active' THEN 'paused' ELSE state END WHERE id=$4",
     )
     .bind(now)
     .bind(&foreground)
     .bind(i32::try_from(violations.len()).unwrap_or(i32::MAX))
     .bind(&member_id)
     .bind(network)
+    .bind(auto_pause)
     .execute(&mut *transaction)
     .await
     .map_err(AppError::from_db)?;
+    if auto_pause {
+        current.member_state = "paused".into();
+    }
     for (kind, detail) in &violations {
         sqlx::query(
             "INSERT INTO exam_violations (id, room_id, member_id, kind, detail, created_at) VALUES ($1,$2,$3,$4,$5,$6)",
@@ -1197,6 +1221,11 @@ mod tests {
             assert!(NETWORK_MODES.contains(&mode), "{mode}");
         }
         assert!(!NETWORK_MODES.contains(&"vpn"));
+        assert!(is_ai_violation("ai-app"));
+        assert!(is_ai_violation("ai-site"));
+        assert!(is_ai_violation("ai-cli"));
+        assert!(is_ai_violation("ai-extension"));
+        assert!(!is_ai_violation("left-app"));
     }
 
     #[test]

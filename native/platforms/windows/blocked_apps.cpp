@@ -6,6 +6,7 @@
 #include <iterator>
 #include <mutex>
 #include <string>
+#include <tuple>
 #include <unordered_map>
 
 namespace sanser::blocked {
@@ -17,11 +18,38 @@ struct ProcessEntry { bool blocked = false; Clock::time_point checked{}; };
 struct State {
   std::mutex mutex;
   List list;
+  Region region;
+  long outLeft = 0, outTop = 0, outWidth = 0, outHeight = 0;
+  bool hasOutput = false;
+  unsigned pressedButtons = 0;
   InputGate gate;
   std::unordered_map<DWORD, ProcessEntry> processes;
   std::vector<Rect> mask;
   Clock::time_point maskAt{};
 };
+
+std::tuple<long, long, long, long> outputBoundsOf(const State& s) {
+  if (s.hasOutput && s.outWidth > 0 && s.outHeight > 0) return {s.outLeft, s.outTop, s.outWidth, s.outHeight};
+  return {0L, 0L, static_cast<long>(std::max(1, GetSystemMetrics(SM_CXSCREEN))),
+          static_cast<long>(std::max(1, GetSystemMetrics(SM_CYSCREEN)))};
+}
+
+bool winKeyOf(const KEYBDINPUT& key) {
+  if (key.dwFlags & KEYEVENTF_UNICODE) return false;
+  if (key.dwFlags & KEYEVENTF_SCANCODE) {
+    return ((key.dwFlags & KEYEVENTF_EXTENDEDKEY) != 0) && (key.wScan == 0x5B || key.wScan == 0x5C);
+  }
+  return key.wVk == VK_LWIN || key.wVk == VK_RWIN;
+}
+
+bool foregroundOutsideRegion(const Rect& allowed) {
+  HWND fg = GetForegroundWindow();
+  if (!fg) return false;
+  HWND root = GetAncestor(fg, GA_ROOT);
+  const RECT r = frameOf(root ? root : fg);
+  if (r.right <= r.left || r.bottom <= r.top) return false;
+  return !Region::overlaps(allowed, Rect{r.left, r.top, r.right, r.bottom});
+}
 
 State& state() { static State value; return value; }
 
@@ -180,29 +208,57 @@ Key keyOf(const KEYBDINPUT& key) {
 }
 }
 
-void configureWindows(const List& list) {
+void configureWindows(const List& list, Region region) {
   auto& s = state();
   std::lock_guard lock(s.mutex);
   s.list = list;
+  s.region = region;
+  s.pressedButtons = 0;
   s.processes.clear();
   s.mask.clear();
   s.gate.reset();
 }
 
+void setWindowsOutputBounds(long left, long top, std::uint32_t width, std::uint32_t height) {
+  auto& s = state();
+  std::lock_guard lock(s.mutex);
+  s.outLeft = left;
+  s.outTop = top;
+  s.outWidth = static_cast<long>(std::max(1U, width));
+  s.outHeight = static_cast<long>(std::max(1U, height));
+  s.hasOutput = true;
+}
+
+std::optional<Rect> windowsAllowedRegion() {
+  auto& s = state();
+  std::lock_guard lock(s.mutex);
+  if (!s.region.active()) return std::nullopt;
+  const auto [l, t, w, h] = outputBoundsOf(s);
+  return s.region.toPixels(l, t, w, h);
+}
+
 bool windowsEnabled() {
   auto& s = state();
   std::lock_guard lock(s.mutex);
-  return !s.list.empty();
+  return !s.list.empty() || s.region.active();
 }
 
 std::vector<Rect> windowsMask() {
   auto& s = state();
   std::lock_guard lock(s.mutex);
-  if (s.list.empty()) return {};
-  // At 60 fps this walks the window list at most every 15 ms.
-  const auto now = Clock::now();
-  if (now - s.maskAt >= std::chrono::milliseconds(15)) { s.mask = computeMask(s); s.maskAt = now; }
-  return s.mask;
+  if (s.list.empty() && !s.region.active()) return {};
+  std::vector<Rect> out;
+  if (s.region.active()) {
+    const auto [l, t, w, h] = outputBoundsOf(s);
+    out = s.region.outsideRects(l, t, w, h);
+  }
+  if (!s.list.empty()) {
+    // At 60 fps this walks the window list at most every 15 ms.
+    const auto now = Clock::now();
+    if (now - s.maskAt >= std::chrono::milliseconds(15)) { s.mask = computeMask(s); s.maskAt = now; }
+    out.insert(out.end(), s.mask.begin(), s.mask.end());
+  }
+  return out;
 }
 
 bool windowsInputAllowed(const INPUT* inputs, UINT count) {
@@ -212,16 +268,49 @@ bool windowsInputAllowed(const INPUT* inputs, UINT count) {
   }
   auto& s = state();
   std::lock_guard lock(s.mutex);
-  if (s.list.empty() || !inputs || count == 0) return true;
+  if ((s.list.empty() && !s.region.active()) || !inputs || count == 0) return true;
+  std::optional<Rect> allowedRegion;
+  if (s.region.active()) {
+    const auto [l, t, w, h] = outputBoundsOf(s);
+    allowedRegion = s.region.toPixels(l, t, w, h);
+  }
   bool allowed = true;
   for (UINT i = 0; i < count; ++i) {
     const auto& input = inputs[i];
     if (input.type == INPUT_KEYBOARD) {
       const auto key = keyOf(input.ki);
-      const bool front = key.down && !key.modifier && windowBlocked(s, GetForegroundWindow());
-      if (!s.gate.allowKey(key, front)) allowed = false;
-    } else if (input.type == INPUT_MOUSE && isPress(input.mi)) {
-      if (!s.gate.allowPointer(true, windowBlocked(s, WindowFromPoint(pointOf(input.mi))))) allowed = false;
+      if (allowedRegion && key.down && (winKeyOf(input.ki) || (key.tab && key.modifier))) {
+        allowed = false;
+        continue;
+      }
+      const bool blockedAppFront = !s.list.empty() && key.down && !key.modifier && windowBlocked(s, GetForegroundWindow());
+      const bool outsideFront = allowedRegion && key.down && !key.modifier && foregroundOutsideRegion(*allowedRegion);
+      // In region mode, Alt+Tab must not switch focus out of the shared region.
+      if (allowedRegion && key.down && key.tab && (GetAsyncKeyState(VK_MENU) & 0x8000)) {
+        allowed = false;
+        continue;
+      }
+      if (!s.gate.allowKey(key, blockedAppFront || outsideFront)) allowed = false;
+    } else if (input.type == INPUT_MOUSE) {
+      constexpr DWORD downBtns = MOUSEEVENTF_LEFTDOWN | MOUSEEVENTF_RIGHTDOWN | MOUSEEVENTF_MIDDLEDOWN | MOUSEEVENTF_XDOWN;
+      constexpr DWORD upBtns = MOUSEEVENTF_LEFTUP | MOUSEEVENTF_RIGHTUP | MOUSEEVENTF_MIDDLEUP | MOUSEEVENTF_XUP;
+      if (allowedRegion) {
+        const POINT pt = pointOf(input.mi);
+        const bool inside = Region::contains(*allowedRegion, pt.x, pt.y);
+        if (isPress(input.mi)) {
+          if (!inside) { (void)s.gate.allowPointer(true, true); allowed = false; continue; }
+          if (input.mi.dwFlags & downBtns) ++s.pressedButtons;
+        } else if (input.mi.dwFlags & upBtns) {
+          if (s.pressedButtons > 0) --s.pressedButtons;
+        } else if (!inside && s.pressedButtons == 0) {
+          // Pure hover outside the shared region must not pull the host pointer away.
+          allowed = false;
+          continue;
+        }
+      }
+      if (!s.list.empty() && isPress(input.mi)) {
+        if (!s.gate.allowPointer(true, windowBlocked(s, WindowFromPoint(pointOf(input.mi))))) allowed = false;
+      }
     }
   }
   return allowed;

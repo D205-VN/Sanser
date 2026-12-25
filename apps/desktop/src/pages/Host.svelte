@@ -10,6 +10,7 @@
   import HostPrivacySettings from '../components/HostPrivacySettings.svelte';
   import BlockedApps from '../components/BlockedApps.svelte';
   import ConnectionNotificationSettings from '../components/ConnectionNotificationSettings.svelte';
+  import { regionSummary } from '../lib/friends';
   import { sharing } from '../stores/sharing';
   import type { ConnectionSession, RuntimeStatus } from '../lib/types';
   import { diagnostics } from '../stores/diagnostics';
@@ -165,7 +166,7 @@
           {#each pendingSessions as request (request.id)}
             {#if request.guest}
             <div>
-              <span>{#if request.guest.friend}<strong>{$t('Friend: {name}', { name: request.guest.name })}</strong><span>{$t('From a friend’s Sanser account · you shared this computer with them')}</span>{:else}<strong>{$t('Guest: {name}', { name: request.guest.name })}</strong><span>{$t('Joined with your support code · no Sanser account')}</span>{/if}
+              <span>{#if request.guest.friend}<strong>{$t('Friend: {name}', { name: request.guest.name })}</strong><span>{$t('From a friend’s Sanser account · you shared this computer with them')}{request.sharedRegion ? ` · ${$t('Shared region: {summary}', { summary: regionSummary(request.sharedRegion) })}` : ''}</span>{:else}<strong>{$t('Guest: {name}', { name: request.guest.name })}</strong><span>{$t('Joined with your support code · no Sanser account')}</span>{/if}
                 <label class="remember-sign-in"><input type="checkbox" checked={allowsControl(request)} onchange={(event) => { guestControl = { ...guestControl, [request.id]: (event.currentTarget as HTMLInputElement).checked }; }} /><span>{$t('Allow control of keyboard and mouse')}</span></label></span>
               <span class="button-row">
                 <button class="button small primary" disabled={$host.actionSessionId !== null} onclick={() => acceptRequest(request)}>{$host.actionSessionId === request.id ? $t('Accepting…') : $t('Accept')}</button>
@@ -194,6 +195,7 @@
       {#if activeSession}
         <div class="empty compact-empty"><div>
           <h3>{activeSession.guest ? $t(activeSession.guest.friend ? 'Friend: {name}' : 'Guest: {name}', { name: activeSession.guest.name }) : $t('Client {id}', { id: activeSession.requesterDeviceId.slice(0, 8) })}</h3>
+          {#if activeSession.sharedRegion}<p>{$t('Shared region: {summary}', { summary: regionSummary(activeSession.sharedRegion) })}</p>{/if}
           <p>{activeSession.requesterReadyAt ? ($host.engineRunning ? $t('Screen sharing has started.') : $host.failedP2pSessionId === activeSession.id ? $t('Connection failed. You can try again.') : $t('Starting screen sharing…')) : $t('Waiting for the other computer…')}</p>
           <span class="button-row">
             {#if $host.failedP2pSessionId === activeSession.id}<button class="button primary" disabled={$host.actionSessionId !== null || $host.launchingSessionId !== null} onclick={retryActiveSession}>{$t('Retry connection')}</button>{/if}

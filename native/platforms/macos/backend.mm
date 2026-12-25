@@ -259,20 +259,45 @@ private:
 }
 
 API_AVAILABLE(macos(12.3))
-@interface SanserCapture : NSObject <SCStreamOutput,SCStreamDelegate>
+@interface SanserCapture : NSObject <SCStreamOutput,SCStreamDelegate> {
+  CVPixelBufferRef masked_;
+}
 @property(nonatomic,assign) Encoder* encoder;
 @property(nonatomic,assign) AudioPacketizer* audio;
 @property(nonatomic,assign) sanser::voice::PlaybackTap* originalSound;
+@property(nonatomic,assign) sanser::blocked::Region sharedRegion;
 @property(atomic,assign) BOOL failed;
 @end
 @implementation SanserCapture
+- (void)dealloc { if(masked_) CVPixelBufferRelease(masked_); }
 - (void)stream:(SCStream*)stream didOutputSampleBuffer:(CMSampleBufferRef)sample ofType:(SCStreamOutputType)type {
   (void)stream;
   if(@available(macOS 13.0,*)) {
     if(type==SCStreamOutputTypeAudio) { if(self.audio) captureSystemAudio(sample,*self.audio,self.originalSound); return; }
   }
   if(type!=SCStreamOutputTypeScreen || !CMSampleBufferIsValid(sample) || !self.encoder) return;
-  auto image=CMSampleBufferGetImageBuffer(sample); if(image) self.encoder->encode(image,CMSampleBufferGetPresentationTimeStamp(sample));
+  auto image=CMSampleBufferGetImageBuffer(sample); if(!image) return;
+  const auto pts=CMSampleBufferGetPresentationTimeStamp(sample);
+  const auto region=self.sharedRegion;
+  if(!region.active()) { self.encoder->encode(image,pts); return; }
+  const auto width=CVPixelBufferGetWidth(image),height=CVPixelBufferGetHeight(image);
+  if(!masked_ || CVPixelBufferGetWidth(masked_)!=width || CVPixelBufferGetHeight(masked_)!=height) {
+    if(masked_) { CVPixelBufferRelease(masked_); masked_=nullptr; }
+    NSDictionary* attrs=@{(__bridge NSString*)kCVPixelBufferIOSurfacePropertiesKey:@{}};
+    if(CVPixelBufferCreate(nullptr,width,height,kCVPixelFormatType_32BGRA,(__bridge CFDictionaryRef)attrs,&masked_)!=kCVReturnSuccess || !masked_) return;
+  }
+  if(CVPixelBufferLockBaseAddress(image,kCVPixelBufferLock_ReadOnly)!=kCVReturnSuccess) return;
+  if(CVPixelBufferLockBaseAddress(masked_,0)!=kCVReturnSuccess) { CVPixelBufferUnlockBaseAddress(image,kCVPixelBufferLock_ReadOnly); return; }
+  const auto* src=static_cast<const std::uint8_t*>(CVPixelBufferGetBaseAddress(image));
+  auto* dst=static_cast<std::uint8_t*>(CVPixelBufferGetBaseAddress(masked_));
+  const auto srcStride=CVPixelBufferGetBytesPerRow(image),dstStride=CVPixelBufferGetBytesPerRow(masked_);
+  const auto rowBytes=std::min(srcStride,dstStride);
+  for(std::size_t y=0;y<height;++y) std::memcpy(dst+y*dstStride,src+y*srcStride,rowBytes);
+  sanser::blocked::paintBlack(dst,dstStride,static_cast<long>(width),static_cast<long>(height),
+                              region.outsideRects(0,0,static_cast<long>(width),static_cast<long>(height)));
+  CVPixelBufferUnlockBaseAddress(masked_,0);
+  CVPixelBufferUnlockBaseAddress(image,kCVPixelBufferLock_ReadOnly);
+  self.encoder->encode(masked_,pts);
 }
 - (void)stream:(SCStream*)stream didStopWithError:(NSError*)error { (void)stream; std::cerr<<captureFailure(error,"Screen capture stopped")<<std::endl; self.failed=YES; }
 @end
@@ -666,9 +691,10 @@ int runMac(bool host,int argc,char** argv) {
         // read, so capture can exclude them by window ID.
         MacPrivacyScreen privacy(options.privacyScreen);
         if(options.privacyBlockInput) std::cerr<<"SNPRIVACY blockInput=unsupported platform=macos"<<std::endl;
-        // Host-local blocked apps: hidden from capture, not usable remotely.
-        MacBlockedApps blockedApps(options.blockedApps,CGRectZero);
-        if(blockedApps.enabled()) std::cerr<<"SNBLOCKED apps="<<options.blockedApps.size()<<" platform=macos"<<std::endl;
+        // Host-local blocked apps and shared screen region.
+        MacBlockedApps blockedApps(options.blockedApps,CGRectZero,options.sharedRegion);
+        if(blockedApps.enabled() || blockedApps.regionActive())
+          std::cerr<<"SNBLOCKED apps="<<options.blockedApps.size()<<" region="<<(blockedApps.regionActive()?1:0)<<" platform=macos"<<std::endl;
         // Control+Command+K at this Mac ends remote input for the session.
         MacControlCutoff controlCutoff(options.input);
         __block SCShareableContent* content=nil;
@@ -709,6 +735,7 @@ int runMac(bool host,int argc,char** argv) {
         };
         std::tie(options.width,options.height)=fitted(display);
         HostOutput peer(options); Encoder encoder(options,peer); MacInputInjector injector(CGDisplayBounds(display.displayID));
+        injector.setRegion(options.sharedRegion);
         blockedApps.setBounds(CGDisplayBounds(display.displayID));
         VoiceRuntime voice(options.groupVoice,[&](voice::Packet packet) { peer.voicePacket(std::move(packet)); },[&](voice::State state) { peer.setVoiceState(state); });
         VoicePanel voicePanel(options.groupVoice,voice,options.sharing ? std::function<void()>([&] { peer.stop(); }) : std::function<void()>{},false);
@@ -720,6 +747,7 @@ int runMac(bool host,int argc,char** argv) {
         SanserCapture* capture=[SanserCapture new]; capture.encoder=&encoder;
         capture.audio=&audio;
         capture.originalSound=&originalSound;
+        capture.sharedRegion=options.sharedRegion;
         SCContentFilter* filter=[[SCContentFilter alloc] initWithDisplay:display excludingWindows:initialExcluded];
         SCStreamConfiguration* config=[SCStreamConfiguration new]; config.width=options.width; config.height=options.height; config.minimumFrameInterval=CMTimeMake(1,options.fps); config.queueDepth=options.ultraLowLatency ? 2 : 3;
         // Control viewers already draw an immediate local cursor. Only a
@@ -786,6 +814,7 @@ int runMac(bool host,int argc,char** argv) {
               awaitCaptureOperation([&](CaptureCompletion complete) { [stream updateConfiguration:config completionHandler:complete]; },"Resize screen capture");
               encoder.resize(width,height);
               injector.setBounds(CGDisplayBounds(target.displayID));
+              blockedApps.setBounds(CGDisplayBounds(target.displayID));
               displays.selected=*index; peer.setDisplays(displays); display=target;
               if(excludeOverlay || blockedApps.enabled()) { excludeAttempts=0; excludeAt={}; ++excludeSerial; } // Re-add the overlay on the new display.
               encoder.keyframe(); encoder.refresh();

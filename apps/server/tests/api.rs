@@ -3083,6 +3083,7 @@ async fn exam_rooms_lock_students_until_the_supervisor_ends_them() {
     let code = room["code"].as_str().expect("code").to_owned();
     assert_eq!(code.len(), 6);
     assert_eq!(room["blockAi"], true);
+    assert_eq!(room["autoPauseAi"], true);
     assert_eq!(room["blockNetwork"], false);
 
     let (status, patched, _) = server
@@ -3154,6 +3155,10 @@ async fn exam_rooms_lock_students_until_the_supervisor_ends_them() {
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        body["memberState"], "paused",
+        "AI detection automatically pauses the student computer"
+    );
     let (status, _, _) = server
         .request(
             Method::POST,
@@ -3177,6 +3182,7 @@ async fn exam_rooms_lock_students_until_the_supervisor_ends_them() {
     assert_eq!(detail["members"][0]["online"], true);
     assert_eq!(detail["members"][0]["foregroundApp"], "Microsoft Word");
     assert_eq!(detail["members"][0]["networkMode"], "firewall");
+    assert_eq!(detail["members"][0]["state"], "paused");
     assert_eq!(detail["members"][0]["violationCount"], 1);
     assert_eq!(detail["violations"][0]["kind"], "ai-app");
     // The student cannot read the supervisor view.
@@ -3213,6 +3219,17 @@ async fn exam_rooms_lock_students_until_the_supervisor_ends_them() {
         )
         .await;
     assert_eq!(status, StatusCode::CONFLICT, "{body}");
+
+    // The supervisor lets the student continue; a non-AI violation does not auto-pause.
+    let (status, _, _) = server
+        .request(
+            Method::POST,
+            &format!("/api/v2/exams/{room_id}/members/{member}/action"),
+            Some(json!({"action": "resume"})),
+            Some(&teacher),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
 
     // A picture the server refuses must not fail the heartbeat after its
     // violations were stored: the student would send them again (counted

@@ -1,5 +1,5 @@
 import { get, writable } from 'svelte/store';
-import { examLocked, guardApps, normalizeUnlockCode, verifyUnlockCode, type ExamHeartbeat, type ExamPolicy, type ExamScreenPace, type ExamUnlockCheck } from '../lib/exam';
+import { examLocked, guardApps, isAiViolationKind, normalizeUnlockCode, verifyUnlockCode, type ExamHeartbeat, type ExamPolicy, type ExamScreenPace, type ExamUnlockCheck } from '../lib/exam';
 import { examCaptureScreen, examGuardApply, examGuardReport, examGuardStop } from '../lib/platform';
 import { screenChanged, screenSignature } from '../lib/screenSignature';
 import { session } from './session';
@@ -173,7 +173,16 @@ export function createExamSeat() {
     try {
       const report = await examGuardReport();
       pending = [...pending, ...report.violations].slice(-MAX_PENDING);
-      if (!report.running) {
+      const aiDetected =
+        current.blockAi &&
+        current.autoPauseAi === true &&
+        current.memberState === 'active' &&
+        report.violations.some((item) => isAiViolationKind(item.kind));
+      if (aiDetected) {
+        const pausedLocal: ExamPolicy = { ...current, memberState: 'paused' };
+        await examGuardApply([], pausedLocal.blockAi, true, pausedLocal.blockNetwork === true, currentServerUrl(seat)).catch(() => undefined);
+        store.update((state) => ({ ...state, policy: pausedLocal }));
+      } else if (!report.running) {
         await examGuardApply(guardApps(current), current.blockAi, current.memberState === 'paused', current.blockNetwork === true, currentServerUrl(seat)).catch(() => undefined);
       }
       let screenshot: string | undefined;

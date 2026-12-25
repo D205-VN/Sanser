@@ -70,6 +70,10 @@ pub struct LaunchEngineRequest {
     /// local host preferences; the viewer has no field that reaches this.
     #[serde(default)]
     pub blocked_apps: Vec<String>,
+    /// Host engine only: restricted screen region (0..10000 display units)
+    /// where both host and friend operate together.
+    #[serde(default)]
+    pub shared_region: Option<SharedRegion>,
     #[serde(default)]
     pub relative_mouse: bool,
     #[serde(default)]
@@ -93,6 +97,15 @@ pub struct LaunchEngineRequest {
     pub wire_protocol: Option<String>,
     #[serde(default)]
     pub direct_check: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SharedRegion {
+    pub x: u16,
+    pub y: u16,
+    pub width: u16,
+    pub height: u16,
 }
 
 impl Drop for LaunchEngineRequest {

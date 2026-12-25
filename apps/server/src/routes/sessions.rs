@@ -995,6 +995,10 @@ fn row_to_session(row: sqlx::postgres::PgRow) -> Result<ConnectionSession, AppEr
                 })
             })
             .transpose()?,
+        shared_region: row
+            .try_get::<Option<String>, _>("shared_region_json")
+            .map_err(AppError::from_db)?
+            .and_then(|raw| serde_json::from_str(&raw).ok()),
     })
 }
 

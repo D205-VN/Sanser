@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { normalizeFriendCode, shareLevel, shareableComputers, sortFriends } from './friends';
+import { normalizeFriendCode, normalizeSharedRegion, regionSummary, shareLevel, shareableComputers, sharedRegion, sortFriends } from './friends';
 import type { Device, Friend } from './types';
 
 const friend = (id: string, name: string, state: Friend['state'], shared: Friend['shared'] = []): Friend => ({ id, name, state, createdAt: 1, shared });
@@ -29,5 +29,17 @@ describe('friends', () => {
     expect(shareableComputers(devices).map((device) => device.id)).toEqual(['a', 'h']);
     const sorted = sortFriends([friend('1', 'Ann', 'outgoing'), friend('2', 'Cat', 'accepted'), friend('3', 'Bo', 'incoming'), friend('4', 'Al', 'accepted')]);
     expect(sorted.map((item) => item.id)).toEqual(['3', '4', '2', '1']);
+  });
+
+  it('normalizes shared working regions and collapses full screen', () => {
+    expect(normalizeSharedRegion(null)).toBeNull();
+    expect(normalizeSharedRegion({ x: 0, y: 0, width: 10_000, height: 10_000, label: 'Full' })).toBeNull();
+    const right = normalizeSharedRegion({ x: 5_000, y: 0, width: 6_000, height: 10_000, label: '  VS Code  ' });
+    expect(right).toEqual({ x: 5_000, y: 0, width: 5_000, height: 10_000, label: 'VS Code' });
+    if (!right) throw new Error('expected region');
+    expect(regionSummary(right)).toBe('VS Code (50%×100%)');
+    const bob = friend('f1', 'Bob', 'accepted', [{ hostDeviceId: 'h1', allowControl: true, sharedRegion: right }]);
+    expect(sharedRegion(bob, 'h1')).toEqual(right);
+    expect(sharedRegion(bob, 'h2')).toBeNull();
   });
 });

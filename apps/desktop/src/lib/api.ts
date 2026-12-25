@@ -3,6 +3,7 @@ import type {
   AuthResult,
   ConnectionSession,
   RequestedStream,
+  SharedRegion,
   CreatedGuestGrant,
   FriendComputer,
   IncomingFriendSharing,
@@ -26,6 +27,7 @@ import type {
   SharingGroup,
   WakeInterface
 } from './types';
+import { normalizeSharedRegion } from './friends';
 import type { LoginDevice } from './platform';
 import type { ExamApp, ExamHeartbeat, ExamPolicy, ExamRoom, ExamRoomDetail, ExamScreen, ExamScreenPace } from './exam';
 import type { HostMeasurement, StreamAdvice, StreamAdviceRequest } from './streamAdvisor';
@@ -150,8 +152,9 @@ export function normalizeHistoryEntry(raw: RawHistoryEntry): HistoryEntry {
   };
 }
 
-interface RawSession extends Omit<Partial<ConnectionSession>, 'createdAt' | 'updatedAt' | 'guest' | 'requestedStream'> {
+interface RawSession extends Omit<Partial<ConnectionSession>, 'createdAt' | 'updatedAt' | 'guest' | 'requestedStream' | 'sharedRegion'> {
   requestedStream?: { resolution?: unknown; fps?: unknown; bitrateMbps?: unknown } | null;
+  sharedRegion?: Partial<SharedRegion> | null;
   state?: ConnectionSession['status'];
   selectedTransport?: string | null;
   createdAt?: string | number;
@@ -232,7 +235,8 @@ function normalizeConnectionSession(raw: RawSession): ConnectionSession {
     port: raw.port,
     sessionToken: raw.sessionToken ?? raw.mediaCredential,
     ...(raw.guest && typeof raw.guest.name === 'string' ? { guest: { name: raw.guest.name, ...(raw.guest.friend === true ? { friend: true } : {}) } } : {}),
-    ...(normalizeRequestedStream(raw.requestedStream) ? { requestedStream: normalizeRequestedStream(raw.requestedStream) } : {})
+    ...(normalizeRequestedStream(raw.requestedStream) ? { requestedStream: normalizeRequestedStream(raw.requestedStream) } : {}),
+    ...(normalizeSharedRegion(raw.sharedRegion) ? { sharedRegion: normalizeSharedRegion(raw.sharedRegion) ?? undefined } : {})
   };
 }
 
@@ -599,9 +603,17 @@ export class ApiClient {
     return this.request(`/api/v2/friends/${encodeURIComponent(id)}/computers`);
   }
 
-  async setFriendAccess(id: string, hostDeviceId: string, shared: boolean, allowControl: boolean): Promise<Friend> {
+  async setFriendAccess(
+    id: string,
+    hostDeviceId: string,
+    shared: boolean,
+    allowControl: boolean,
+    sharedRegion?: SharedRegion | null
+  ): Promise<Friend> {
+    const cleanRegion = shared ? normalizeSharedRegion(sharedRegion) : null;
     return this.request(`/api/v2/friends/${encodeURIComponent(id)}/access`, {
-      method: 'PUT', body: { hostDeviceId, shared, allowControl }
+      method: 'PUT',
+      body: { hostDeviceId, shared, allowControl, ...(cleanRegion ? { sharedRegion: cleanRegion } : {}) }
     });
   }
 
@@ -699,15 +711,28 @@ export class ApiClient {
     return this.request<ExamRoom[]>('/api/v2/exams');
   }
 
-  async createExamRoom(title: string, allowedApps: ExamApp[], blockAi: boolean, hours: number, blockNetwork = false): Promise<ExamRoomDetail> {
-    return this.request<ExamRoomDetail>('/api/v2/exams', { method: 'POST', body: { title, allowedApps, blockAi, blockNetwork, hours } });
+  async createExamRoom(
+    title: string,
+    allowedApps: ExamApp[],
+    blockAi: boolean,
+    hours: number,
+    blockNetwork = false,
+    autoPauseAi = true
+  ): Promise<ExamRoomDetail> {
+    return this.request<ExamRoomDetail>('/api/v2/exams', {
+      method: 'POST',
+      body: { title, allowedApps, blockAi, autoPauseAi, blockNetwork, hours }
+    });
   }
 
   async examRoom(id: string): Promise<ExamRoomDetail> {
     return this.request<ExamRoomDetail>(`/api/v2/exams/${encodeURIComponent(id)}`);
   }
 
-  async updateExamRoom(id: string, changes: { allowedApps?: ExamApp[]; blockAi?: boolean; blockNetwork?: boolean }): Promise<ExamRoomDetail> {
+  async updateExamRoom(
+    id: string,
+    changes: { allowedApps?: ExamApp[]; blockAi?: boolean; autoPauseAi?: boolean; blockNetwork?: boolean }
+  ): Promise<ExamRoomDetail> {
     return this.request<ExamRoomDetail>(`/api/v2/exams/${encodeURIComponent(id)}`, { method: 'PATCH', body: changes });
   }
 

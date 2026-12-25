@@ -109,8 +109,20 @@ public:
       input.type=INPUT_MOUSE;
       const auto vx=GetSystemMetrics(SM_XVIRTUALSCREEN),vy=GetSystemMetrics(SM_YVIRTUALSCREEN);
       const auto vw=std::max(1,GetSystemMetrics(SM_CXVIRTUALSCREEN)-1),vh=std::max(1,GetSystemMetrics(SM_CYVIRTUALSCREEN)-1);
-      input.mi.dx=static_cast<LONG>((viewport.left-vx+event.x/65535.0*(viewport.width-1))*65535/vw);
-      input.mi.dy=static_cast<LONG>((viewport.top-vy+event.y/65535.0*(viewport.height-1))*65535/vh);
+      double targetX=viewport.left+event.x/65535.0*(viewport.width-1);
+      double targetY=viewport.top+event.y/65535.0*(viewport.height-1);
+      if(const auto allowed=sanser::blocked::windowsAllowedRegion()) {
+        const long px=static_cast<long>(targetX),py=static_cast<long>(targetY);
+        if(!sanser::blocked::Region::contains(*allowed,px,py)) {
+          if(event.kind==Input::Move && buttons_.empty()) return;
+          if((event.kind==Input::Move && !buttons_.empty()) || (event.kind==Input::Button && !event.down)) {
+            const auto clamped=sanser::blocked::Region::clampPoint(*allowed,px,py);
+            targetX=static_cast<double>(clamped.first); targetY=static_cast<double>(clamped.second);
+          }
+        }
+      }
+      input.mi.dx=static_cast<LONG>((targetX-vx)*65535/vw);
+      input.mi.dy=static_cast<LONG>((targetY-vy)*65535/vh);
       input.mi.dwFlags=MOUSEEVENTF_MOVE|MOUSEEVENTF_ABSOLUTE|MOUSEEVENTF_VIRTUALDESK;
       if(event.kind==Input::Button) {
         if(event.code>2) return;
@@ -701,11 +713,12 @@ int runWindows(bool host,int argc,char** argv) {
   SetProcessDPIAware(); const auto options=parseOptions(host,argc,argv);
   if(host) {
     DesktopDuplicator display; display.initialize(); HostOutput peer(options); Injector injector(display);
-    // Host-local blocked apps: painted black in capture, not usable remotely.
-    sanser::blocked::configureWindows(options.blockedApps);
-    if(!options.blockedApps.empty()) {
+    // Host-local blocked apps and shared screen region: masked in capture, confined in input.
+    sanser::blocked::configureWindows(options.blockedApps,options.sharedRegion);
+    sanser::blocked::setWindowsOutputBounds(display.left(),display.top(),display.width(),display.height());
+    if(sanser::blocked::windowsEnabled()) {
       display.setMaskProvider([] { return sanser::blocked::windowsMask(); });
-      std::cerr<<"SNBLOCKED apps="<<options.blockedApps.size()<<" platform=windows"<<std::endl;
+      std::cerr<<"SNBLOCKED apps="<<options.blockedApps.size()<<" region="<<(options.sharedRegion.active()?1:0)<<" platform=windows"<<std::endl;
     }
     // Display list for one-to-one control sessions. Index 0/0 stays the
     // default capture target, exactly as before.
@@ -779,6 +792,7 @@ int runWindows(bool host,int argc,char** argv) {
         }
         if(generation!=display.generation()) {
           injector.setViewport(display.left(),display.top(),display.width(),display.height());
+          sanser::blocked::setWindowsOutputBounds(display.left(),display.top(),display.width(),display.height());
           if(encoding.gpuDevice && encoding.gpuDevice!=display.gpuDevice()) {
             encoding.gpuDevice=display.gpuDevice();
             encoder=std::make_unique<MfVideoPacketEncoder>(options.width,options.height,encoding);

@@ -120,6 +120,62 @@ inline Key hidKey(std::uint16_t usage,bool down) {
 // Axis-aligned rectangle in pixels, right/bottom exclusive.
 struct Rect { long left=0,top=0,right=0,bottom=0; };
 
+// Shared screen region in normalized 0..10000 display units (--shared-region x,y,w,h).
+// Default (0,0,10000,10000) means full screen (inactive).
+struct Region {
+  std::uint16_t x=0,y=0,width=10000,height=10000;
+  bool active() const { return !(x==0 && y==0 && width==10000 && height==10000); }
+  static Region parse(std::string_view text) {
+    unsigned values[4]{}; std::size_t index=0,pos=0;
+    while(pos<=text.size()) {
+      const auto comma=text.find(',',pos);
+      const auto part=text.substr(pos,comma==std::string_view::npos ? std::string_view::npos : comma-pos);
+      if(part.empty() || part.size()>5 || index>=4) throw std::runtime_error("Invalid --shared-region format");
+      unsigned number=0;
+      for(const unsigned char c:part) {
+        if(c<'0' || c>'9') throw std::runtime_error("Invalid --shared-region number");
+        number=number*10+(c-'0');
+      }
+      values[index++]=number;
+      if(comma==std::string_view::npos) break;
+      pos=comma+1;
+    }
+    if(index!=4 || values[2]<500 || values[3]<500 || values[0]+values[2]>10000 || values[1]+values[3]>10000)
+      throw std::runtime_error("Shared region must stay within 0..10000 and be at least 5% of the screen");
+    return Region{static_cast<std::uint16_t>(values[0]),static_cast<std::uint16_t>(values[1]),
+                  static_cast<std::uint16_t>(values[2]),static_cast<std::uint16_t>(values[3])};
+  }
+  Rect toPixels(long outLeft,long outTop,long outWidth,long outHeight) const {
+    const long w=std::max(1L,outWidth),h=std::max(1L,outHeight);
+    const long l=outLeft+static_cast<long>((static_cast<long long>(w)*x)/10000);
+    const long t=outTop+static_cast<long>((static_cast<long long>(h)*y)/10000);
+    const long r=std::clamp(outLeft+static_cast<long>((static_cast<long long>(w)*(x+width))/10000),l+1,outLeft+w);
+    const long b=std::clamp(outTop+static_cast<long>((static_cast<long long>(h)*(y+height))/10000),t+1,outTop+h);
+    return Rect{l,t,r,b};
+  }
+  std::vector<Rect> outsideRects(long outLeft,long outTop,long outWidth,long outHeight) const {
+    if(!active() || outWidth<=0 || outHeight<=0) return {};
+    const Rect r=toPixels(outLeft,outTop,outWidth,outHeight);
+    const long outRight=outLeft+outWidth,outBottom=outTop+outHeight;
+    std::vector<Rect> out;
+    if(r.top>outTop) out.push_back({outLeft,outTop,outRight,r.top});
+    if(r.bottom<outBottom) out.push_back({outLeft,r.bottom,outRight,outBottom});
+    if(r.left>outLeft) out.push_back({outLeft,r.top,r.left,r.bottom});
+    if(r.right<outRight) out.push_back({r.right,r.top,outRight,r.bottom});
+    return out;
+  }
+  static bool contains(const Rect& r,long px,long py) {
+    return px>=r.left && px<r.right && py>=r.top && py<r.bottom;
+  }
+  static std::pair<long,long> clampPoint(const Rect& r,long px,long py) {
+    const long maxX=std::max(r.left,r.right-1),maxY=std::max(r.top,r.bottom-1);
+    return {std::clamp(px,r.left,maxX),std::clamp(py,r.top,maxY)};
+  }
+  static bool overlaps(const Rect& a,const Rect& b) {
+    return a.left<b.right && a.right>b.left && a.top<b.bottom && a.bottom>b.top;
+  }
+};
+
 // Clips rectangles in virtual-screen coordinates to one output and makes them
 // output-local. Empty results are dropped.
 inline std::vector<Rect> toOutput(const std::vector<Rect>& rects,long left,long top,long width,long height) {

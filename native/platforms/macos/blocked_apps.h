@@ -5,6 +5,7 @@
 #include "transport.h"
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <set>
 
 namespace sanser::desktop {
@@ -18,8 +19,9 @@ namespace sanser::desktop {
 // Capture methods: main thread. allow(): the input worker thread.
 class API_AVAILABLE(macos(12.3)) MacBlockedApps {
 public:
-  MacBlockedApps(const blocked::List& list,CGRect bounds);
+  MacBlockedApps(const blocked::List& list,CGRect bounds,blocked::Region region={});
   bool enabled() const { return !list_.empty(); }
+  bool regionActive() const { return region_.active(); }
   // Window IDs of blocked apps that are on screen now. Cheap (CoreGraphics).
   std::set<CGWindowID> onScreenWindows() const;
   // True when an on-screen blocked window is neither excluded by the applied
@@ -41,14 +43,18 @@ public:
 private:
   bool blockedPid(pid_t pid) const;
   bool frontBlocked() const;
+  bool frontOutsideRegion(const blocked::Rect& allowed) const;
   bool pointBlocked(CGPoint point) const;
   blocked::List list_;
+  blocked::Region region_;
   blocked::InputGate gate_;
   std::mutex boundsMutex_;
   CGRect bounds_;
   CGPoint point_{},scrollPoint_{};
   Clock::time_point scrollCheckedAt_{};
   bool scrollBlocked_=false;
+  std::set<std::uint16_t> buttons_;
+  bool cmdHeld_=false;
   std::shared_ptr<Applied> applied_=std::make_shared<Applied>();
   std::set<CGWindowID> tried_;
   pid_t self_=0,shell_=0;

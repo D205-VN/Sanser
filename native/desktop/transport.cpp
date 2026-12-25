@@ -204,6 +204,7 @@ Options parseOptions(bool host, int argc, char** argv) {
     else if (arg == "--privacy-screen") o.privacyScreen = true;
     else if (arg == "--privacy-block-input") o.privacyBlockInput = true;
     else if (arg == "--blocked-app") o.blockedApps.add(value());
+    else if (arg == "--shared-region") o.sharedRegion = sanser::blocked::Region::parse(value());
     else if (arg == "--disable-audio") o.audio = false;
     else if (arg == "--mute-audio") o.audioMuted = true;
     else if (arg == "--relative-mouse") throw std::runtime_error("SNV2 currently supports absolute mouse mode; select Auto or Absolute");
@@ -225,6 +226,7 @@ Options parseOptions(bool host, int argc, char** argv) {
   if((o.privacyScreen || o.privacyBlockInput) && (!host || o.sharing)) throw std::runtime_error("Privacy screen requires a one-to-one host session");
   if(o.privacyBlockInput && !o.privacyScreen) throw std::runtime_error("Blocking local input requires the privacy screen");
   if(!o.blockedApps.empty() && !host) throw std::runtime_error("Blocked apps are a host setting");
+  if(o.sharedRegion.active() && (!host || o.sharing)) throw std::runtime_error("Shared region requires a one-to-one host session");
   o.width &= ~1U; o.height &= ~1U;
   return o;
 }

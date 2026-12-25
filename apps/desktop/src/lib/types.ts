@@ -1,4 +1,4 @@
-export const SANSER_VERSION = '2.4.4' as const;
+export const SANSER_VERSION = '2.4.5' as const;
 export const PROTOCOL_VERSION = 2 as const;
 export const NATIVE_PROTOCOL = 'Native direct' as const;
 
@@ -270,6 +270,27 @@ export interface ConnectionSession {
   guest?: { name: string; friend?: boolean };
   /** The requester's Custom values; the host encodes with them. */
   requestedStream?: RequestedStream;
+  /** Restricted screen region (0..10000) where host and friend work together. */
+  sharedRegion?: SharedRegion;
+}
+
+/** Normalized screen region (0..10000 of display width/height). */
+export interface SharedRegion {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  label?: string;
+}
+
+/** A visible window on the host's main display, normalized to 0..10000. */
+export interface OpenWindowRegion {
+  title: string;
+  app: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
 }
 
 /** Custom stream values a viewer sends with its connection request. */
@@ -418,6 +439,8 @@ export interface LaunchEngineRequest {
   privacyBlockInput?: boolean;
   /** Host engine only: macOS bundle IDs or Windows executable names. */
   blockedApps?: string[];
+  /** Host engine only: normalized 0..10000 screen region shared with a friend. */
+  sharedRegion?: { x: number; y: number; width: number; height: number };
   relativeMouse?: boolean;
   /** Ephemeral server-authorized media credential. Never persist or log this value. */
   sessionToken?: string;
@@ -477,7 +500,7 @@ export interface Friend {
   createdAt: number;
   acceptedAt?: number;
   /** Your computers this friend may connect to. */
-  shared: { hostDeviceId: string; allowControl: boolean }[];
+  shared: { hostDeviceId: string; allowControl: boolean; sharedRegion?: SharedRegion }[];
 }
 
 export interface FriendsOverview {
@@ -513,4 +536,5 @@ export interface FriendComputer {
   platform: string;
   online: boolean;
   allowControl: boolean;
+  sharedRegion?: SharedRegion;
 }

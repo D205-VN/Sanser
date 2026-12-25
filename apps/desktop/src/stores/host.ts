@@ -218,6 +218,16 @@ export function createHostStore(): HostStore {
         privacyScreen: settings.host.privacyScreen,
         privacyBlockInput: settings.host.privacyScreen && settings.host.privacyBlockInput,
         blockedApps: settings.host.blockedApps.map((app) => app.id),
+        ...(request.sharedRegion
+          ? {
+              sharedRegion: {
+                x: request.sharedRegion.x,
+                y: request.sharedRegion.y,
+                width: request.sharedRegion.width,
+                height: request.sharedRegion.height
+              }
+            }
+          : {}),
         relativeMouse: false,
         sessionToken: credentials.sessionToken,
         udpBindPort: relayRoute?.enginePort ?? route?.localPort,

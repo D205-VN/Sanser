@@ -9,7 +9,7 @@ bool matchesApp(const blocked::List& list,NSRunningApplication* app) {
 }
 }
 
-MacBlockedApps::MacBlockedApps(const blocked::List& list,CGRect bounds):list_(list),bounds_(bounds),self_(getpid()),shell_(getppid()) {}
+MacBlockedApps::MacBlockedApps(const blocked::List& list,CGRect bounds,blocked::Region region):list_(list),region_(region),bounds_(bounds),self_(getpid()),shell_(getppid()) {}
 
 bool MacBlockedApps::blockedPid(pid_t pid) const {
   if(pid<=0 || pid==self_) return false;
@@ -67,6 +67,27 @@ bool MacBlockedApps::frontBlocked() const {
   return front && matchesApp(list_,front);
 }
 
+bool MacBlockedApps::frontOutsideRegion(const blocked::Rect& allowed) const {
+  NSRunningApplication* front=NSWorkspace.sharedWorkspace.frontmostApplication;
+  if(!front) return false;
+  const pid_t pid=front.processIdentifier;
+  CFArrayRef windows=CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly|kCGWindowListExcludeDesktopElements,kCGNullWindowID);
+  if(!windows) return false;
+  bool found=false,overlaps=false;
+  for(NSDictionary* window in (__bridge NSArray*)windows) {
+    if([window[(__bridge NSString*)kCGWindowOwnerPID] intValue]!=pid) continue;
+    if([window[(__bridge NSString*)kCGWindowLayer] intValue]!=0) continue;
+    CGRect frame{};
+    if(!CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)window[(__bridge NSString*)kCGWindowBounds],&frame)) continue;
+    found=true;
+    const blocked::Rect rect{static_cast<long>(frame.origin.x),static_cast<long>(frame.origin.y),
+                             static_cast<long>(frame.origin.x+frame.size.width),static_cast<long>(frame.origin.y+frame.size.height)};
+    if(blocked::Region::overlaps(allowed,rect)) { overlaps=true; break; }
+  }
+  CFRelease(windows);
+  return found && !overlaps;
+}
+
 bool MacBlockedApps::pointBlocked(CGPoint point) const {
   CFArrayRef windows=CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly|kCGWindowListExcludeDesktopElements,kCGNullWindowID);
   if(!windows) return false;
@@ -89,25 +110,51 @@ bool MacBlockedApps::pointBlocked(CGPoint point) const {
 }
 
 bool MacBlockedApps::allow(const Input& event) {
-  if(list_.empty()) return true;
+  if(list_.empty() && !region_.active()) return true;
   @autoreleasepool {
   CGRect bounds; { std::lock_guard lock(boundsMutex_); bounds=bounds_; }
+  std::optional<blocked::Rect> allowed;
+  if(region_.active()) {
+    allowed=region_.toPixels(static_cast<long>(bounds.origin.x),static_cast<long>(bounds.origin.y),
+                             static_cast<long>(bounds.size.width),static_cast<long>(bounds.size.height));
+  }
   switch(event.kind) {
     case Input::Key: {
+      if(event.code==227 || event.code==231) cmdHeld_=event.down;
       const auto key=blocked::hidKey(event.code,event.down);
-      // Only presses need the (cheap) frontmost check; releases always pass.
-      return gate_.allowKey(key,key.down && !key.modifier && frontBlocked());
+      if(allowed && key.down && cmdHeld_ && (event.code==43 || event.code==44)) return false;
+      const bool blockedFront=key.down && !key.modifier && ((!list_.empty() && frontBlocked()) || (allowed && frontOutsideRegion(*allowed)));
+      // Only presses need the frontmost check; releases always pass.
+      return gate_.allowKey(key,blockedFront);
     }
-    case Input::Text: return gate_.allowKey(blocked::Key{true,false,false,false},frontBlocked());
+    case Input::Text: {
+      const bool blockedFront=(!list_.empty() && frontBlocked()) || (allowed && frontOutsideRegion(*allowed));
+      return gate_.allowKey(blocked::Key{true,false,false,false},blockedFront);
+    }
     case Input::Move:
     case Input::Button: {
       // Same mapping as MacInputInjector; scrolls use the last position.
       point_=CGPointMake(bounds.origin.x+event.x/65535.0*std::max(0.0,bounds.size.width-1),
                          bounds.origin.y+event.y/65535.0*std::max(0.0,bounds.size.height-1));
+      if(allowed) {
+        const bool inside=blocked::Region::contains(*allowed,static_cast<long>(point_.x),static_cast<long>(point_.y));
+        if(event.kind==Input::Move && buttons_.empty() && !inside) return false;
+        if(event.kind==Input::Button) {
+          if(event.down) {
+            if(!inside) return gate_.allowPointer(true,true);
+            buttons_.insert(event.code);
+          } else {
+            buttons_.erase(event.code);
+          }
+        }
+      }
       if(event.kind==Input::Move || !event.down) return true;
-      return gate_.allowPointer(true,pointBlocked(point_));
+      return list_.empty() ? true : gate_.allowPointer(true,pointBlocked(point_));
     }
     case Input::Scroll: {
+      if(allowed && !blocked::Region::contains(*allowed,static_cast<long>(point_.x),static_cast<long>(point_.y)))
+        return gate_.allowPointer(true,true);
+      if(list_.empty()) return true;
       // A wheel burst sends many steps; reuse one window lookup per 100 ms.
       const auto now=Clock::now();
       if(now-scrollCheckedAt_>std::chrono::milliseconds(100) || point_.x!=scrollPoint_.x || point_.y!=scrollPoint_.y) {
@@ -115,8 +162,8 @@ bool MacBlockedApps::allow(const Input& event) {
       }
       return gate_.allowPointer(true,scrollBlocked_);
     }
-    case Input::Reset: gate_.reset(); return true;
-    case Input::Gamepad: return !frontBlocked();
+    case Input::Reset: gate_.reset(); buttons_.clear(); cmdHeld_=false; return true;
+    case Input::Gamepad: return (!list_.empty() && frontBlocked()) || (allowed && frontOutsideRegion(*allowed)) ? false : true;
     default: return true;
   }
   }

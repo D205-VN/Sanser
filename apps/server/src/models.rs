@@ -165,6 +165,21 @@ pub struct ConnectionSession {
     /// Set when the requester is a guest without an account.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub guest: Option<SessionGuest>,
+    /// Restricted screen region for a friend connection, in 0..10000 display units.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shared_region: Option<SharedRegion>,
+}
+
+/// Screen region shared with a friend, in 0..10000 normalized display units.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SharedRegion {
+    pub x: u16,
+    pub y: u16,
+    pub width: u16,
+    pub height: u16,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -1,5 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
-import type { BlockedApp, DiagnosticsExport, EngineKind, EngineStatus, LaunchEngineRequest, Preferences, RuntimeStatus, SharingPeerVideoStatus, WakeInterface, WakeResult } from './types';
+import type { BlockedApp, DiagnosticsExport, EngineKind, EngineStatus, LaunchEngineRequest, OpenWindowRegion, Preferences, RuntimeStatus, SharingPeerVideoStatus, WakeInterface, WakeResult } from './types';
 import { PROTOCOL_VERSION, SANSER_VERSION, unavailableCapability } from './types';
 
 export function isTauriRuntime(): boolean {
@@ -265,6 +265,11 @@ export async function examCaptureScreen(large: boolean): Promise<string> {
 export async function listRunningApps(): Promise<BlockedApp[]> {
   if (!isTauriRuntime()) return [];
   return invoke<BlockedApp[]>('list_running_apps');
+}
+
+export async function listOpenWindows(): Promise<OpenWindowRegion[]> {
+  if (!isTauriRuntime()) return [];
+  return invoke<OpenWindowRegion[]>('list_open_windows');
 }
 
 /** Whether the blocked app list in the preferences file is the one saved in Sanser. */

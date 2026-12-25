@@ -13,6 +13,175 @@ pub struct RunningApp {
     pub name: String,
 }
 
+/// Visible window on the primary display, normalized to 0..10000 for region sharing.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct OpenWindow {
+    pub title: String,
+    pub app: String,
+    pub x: u16,
+    pub y: u16,
+    pub width: u16,
+    pub height: u16,
+}
+
+#[tauri::command]
+pub async fn list_open_windows() -> Result<Vec<OpenWindow>, DesktopError> {
+    tauri::async_runtime::spawn_blocking(open_windows)
+        .await
+        .map_err(|_| DesktopError::Unavailable("unable to list open windows".into()))?
+}
+
+fn clean_windows(items: Vec<OpenWindow>) -> Vec<OpenWindow> {
+    let mut out = Vec::new();
+    for mut item in items {
+        item.title = item
+            .title
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(80)
+            .collect::<String>()
+            .trim()
+            .to_owned();
+        item.app = item
+            .app
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(60)
+            .collect::<String>()
+            .trim()
+            .to_owned();
+        if item.title.is_empty() && item.app.is_empty() {
+            continue;
+        }
+        let x = item.x.min(9_500);
+        let y = item.y.min(9_500);
+        let width = item.width.clamp(500, 10_000 - x);
+        let height = item.height.clamp(500, 10_000 - y);
+        item.x = x;
+        item.y = y;
+        item.width = width;
+        item.height = height;
+        if !out.iter().any(|existing: &OpenWindow| {
+            existing.title == item.title
+                && existing.app == item.app
+                && existing.x == item.x
+                && existing.y == item.y
+        }) {
+            out.push(item);
+        }
+        if out.len() >= 40 {
+            break;
+        }
+    }
+    out
+}
+
+#[cfg(target_os = "macos")]
+fn open_windows() -> Result<Vec<OpenWindow>, DesktopError> {
+    const SCRIPT: &str = "ObjC.import('AppKit');ObjC.import('CoreGraphics');\
+var b=$.CGDisplayBounds($.CGMainDisplayID());var sw=Math.max(1,b.size.width),sh=Math.max(1,b.size.height);\
+var list=ObjC.castRefToObject($.CGWindowListCopyWindowInfo(1|16,0));var out=[];\
+for(var i=0;i<list.count;i++){var w=list.objectAtIndex(i);if(w.objectForKey('kCGWindowLayer').js!==0)continue;\
+var owner=w.objectForKey('kCGWindowOwnerName');var app=owner&&!owner.isNil()?owner.js:'';\
+if(app==='Sanser')continue;\
+var name=w.objectForKey('kCGWindowName');var title=name&&!name.isNil()?name.js:'';\
+var d=w.objectForKey('kCGWindowBounds');if(!d||d.isNil())continue;\
+var rx=Math.max(0,(d.objectForKey('X').js-b.origin.x)/sw),ry=Math.max(0,(d.objectForKey('Y').js-b.origin.y)/sh);\
+var rw=Math.min(1-rx,d.objectForKey('Width').js/sw),rh=Math.min(1-ry,d.objectForKey('Height').js/sh);\
+if(rw<0.05||rh<0.05)continue;\
+out.push({title:title||app,app:app,x:Math.round(rx*10000),y:Math.round(ry*10000),width:Math.round(rw*10000),height:Math.round(rh*10000)});}\
+JSON.stringify(out)";
+    let output = std::process::Command::new("/usr/bin/osascript")
+        .args(["-l", "JavaScript", "-e", SCRIPT])
+        .output()
+        .map_err(|_| DesktopError::Unavailable("unable to list open windows".into()))?;
+    if !output.status.success() {
+        return Ok(Vec::new());
+    }
+    let parsed: Vec<OpenWindow> = serde_json::from_slice(&output.stdout).unwrap_or_default();
+    Ok(clean_windows(parsed))
+}
+
+#[cfg(windows)]
+fn open_windows() -> Result<Vec<OpenWindow>, DesktopError> {
+    const SCRIPT: &str = r#"
+Add-Type @"
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Text;
+public static class SanserWinList {
+  public delegate bool EnumProc(IntPtr hWnd, IntPtr lParam);
+  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+  [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc fn, IntPtr p);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr w);
+  [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr w);
+  [DllImport("user32.dll")] public static extern int GetSystemMetrics(int n);
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr w, out uint pid);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr w, StringBuilder s, int c);
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr w, out RECT r);
+  [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr w, int attr, out int val, int size);
+  [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr w, int attr, out RECT r, int size);
+  public static List<IntPtr> All() {
+    var list = new List<IntPtr>();
+    EnumWindows((w, p) => {
+      if (!IsWindowVisible(w) || IsIconic(w)) return true;
+      int cloaked = 0;
+      if (DwmGetWindowAttribute(w, 14, out cloaked, 4) == 0 && cloaked != 0) return true;
+      list.Add(w);
+      return true;
+    }, IntPtr.Zero);
+    return list;
+  }
+}
+"@
+$sw = [Math]::Max(1, [SanserWinList]::GetSystemMetrics(0))
+$sh = [Math]::Max(1, [SanserWinList]::GetSystemMetrics(1))
+$self = $PID
+$items = @()
+foreach ($w in [SanserWinList]::All()) {
+  $sb = New-Object System.Text.StringBuilder 256
+  [void][SanserWinList]::GetWindowText($w, $sb, 256)
+  $title = $sb.ToString().Trim()
+  if (-not $title) { continue }
+  [uint32]$wpid = 0
+  [void][SanserWinList]::GetWindowThreadProcessId($w, [ref]$wpid)
+  if ($wpid -eq $self) { continue }
+  $app = ''
+  try { $app = (Get-Process -Id $wpid -ErrorAction Stop).ProcessName } catch { continue }
+  if ($app -ieq 'sanser' -or $app -ieq 'TextInputHost' -or $app -ieq 'Program Manager') { continue }
+  $r = New-Object SanserWinList+RECT
+  if ([SanserWinList]::DwmGetWindowAttribute($w, 9, [ref]$r, [System.Runtime.InteropServices.Marshal]::SizeOf($r)) -ne 0) {
+    [void][SanserWinList]::GetWindowRect($w, [ref]$r)
+  }
+  $left = [Math]::Max(0, $r.Left); $top = [Math]::Max(0, $r.Top)
+  $right = [Math]::Min($sw, $r.Right); $bottom = [Math]::Min($sh, $r.Bottom)
+  if (($right - $left) -lt ($sw * 0.05) -or ($bottom - $top) -lt ($sh * 0.05)) { continue }
+  $x = [int][Math]::Round(($left / [double]$sw) * 10000)
+  $y = [int][Math]::Round(($top / [double]$sh) * 10000)
+  $width = [Math]::Min(10000 - $x, [int][Math]::Round((($right - $left) / [double]$sw) * 10000))
+  $height = [Math]::Min(10000 - $y, [int][Math]::Round((($bottom - $top) / [double]$sh) * 10000))
+  $items += @{ title = $title; app = $app; x = $x; y = $y; width = $width; height = $height }
+}
+ConvertTo-Json -Compress -InputObject @($items)
+"#;
+    let output = crate::exam_guard::powershell(SCRIPT)
+        .output()
+        .map_err(|_| DesktopError::Unavailable("unable to list open windows".into()))?;
+    if !output.status.success() {
+        return Ok(Vec::new());
+    }
+    let parsed: Vec<OpenWindow> = serde_json::from_slice(&output.stdout).unwrap_or_default();
+    Ok(clean_windows(parsed))
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
+#[allow(clippy::unnecessary_wraps)]
+fn open_windows() -> Result<Vec<OpenWindow>, DesktopError> {
+    Ok(clean_windows(Vec::new()))
+}
+
 #[tauri::command]
 pub async fn list_running_apps() -> Result<Vec<RunningApp>, DesktopError> {
     tauri::async_runtime::spawn_blocking(list)
@@ -159,5 +328,30 @@ garbage line\r\n";
                 },
             ]
         );
+    }
+
+    #[test]
+    fn open_windows_are_clamped_and_deduplicated() {
+        let windows = clean_windows(vec![
+            OpenWindow {
+                title: "  main.rs - Visual Studio Code\n".into(),
+                app: "Code".into(),
+                x: 5_000,
+                y: 0,
+                width: 6_000,
+                height: 10_000,
+            },
+            OpenWindow {
+                title: "main.rs - Visual Studio Code".into(),
+                app: "Code".into(),
+                x: 5_000,
+                y: 0,
+                width: 5_000,
+                height: 10_000,
+            },
+        ]);
+        assert_eq!(windows.len(), 1);
+        assert_eq!(windows[0].width, 5_000);
+        assert_eq!(windows[0].title, "main.rs - Visual Studio Code");
     }
 }
