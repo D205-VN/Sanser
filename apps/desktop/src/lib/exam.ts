@@ -2,12 +2,15 @@
 
 export interface ExamApp { id: string; name: string }
 
+export type ExamNetworkMode = 'firewall' | 'proxy' | 'off';
+
 export interface ExamRoom {
   id: string;
   title: string;
   code: string;
   allowedApps: ExamApp[];
   blockAi: boolean;
+  blockNetwork?: boolean;
   state: 'open' | 'ended';
   createdAt: number;
   expiresAt: number;
@@ -26,9 +29,21 @@ export interface ExamMember {
   lastSeenAt: number;
   foregroundApp: string | null;
   violationCount: number;
+  networkMode?: ExamNetworkMode | null;
 }
 
-export type ExamViolationKind = 'left-app' | 'ai-app' | 'ai-site' | 'guard-failed' | 'quit-attempt' | 'disconnected' | 'emergency-unlock';
+export type ExamViolationKind =
+  | 'left-app'
+  | 'ai-app'
+  | 'ai-site'
+  | 'ai-cli'
+  | 'ai-extension'
+  | 'network-changed'
+  | 'network-failed'
+  | 'guard-failed'
+  | 'quit-attempt'
+  | 'disconnected'
+  | 'emergency-unlock';
 
 export interface ExamViolation {
   memberId: string;
@@ -59,6 +74,7 @@ export interface ExamPolicy {
   memberState: 'active' | 'paused' | 'removed';
   allowedApps: ExamApp[];
   blockAi: boolean;
+  blockNetwork?: boolean;
   heartbeatSeconds: number;
   screenSeconds: number;
   /** Newer servers: send screens on their own every this many seconds, outside the heartbeat. */
@@ -105,6 +121,7 @@ export interface ExamHeartbeat {
   foregroundApp?: string;
   violations: { kind: ExamViolationKind; detail: string }[];
   screenshot?: string;
+  network?: ExamNetworkMode;
 }
 
 /** Common exam apps with both their macOS and Windows identifiers. */

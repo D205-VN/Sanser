@@ -72,6 +72,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
             login_item::refresh();
+            exam_guard::cleanup_stale_network();
             #[cfg(debug_assertions)]
             eprintln!("Sanser lifecycle: setup completed");
             Ok(())
@@ -98,6 +99,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
                         eprintln!("Unable to stop Sanser engine on exit: {error}");
                     }
                 }
+                exam_guard::stop_network_block();
             }
         });
     Ok(())

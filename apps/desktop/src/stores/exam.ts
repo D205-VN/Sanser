@@ -27,7 +27,7 @@ export interface ExamSeatState {
 }
 
 /** `unlock` is kept so the emergency code still works after a restart offline. */
-interface Seat { memberId: string; lockedAt: number; unlock?: ExamUnlockCheck }
+interface Seat { memberId: string; lockedAt: number; unlock?: ExamUnlockCheck; blockNetwork?: boolean; serverUrl?: string }
 
 function readSeat(): Seat | null {
   try {
@@ -35,7 +35,9 @@ function readSeat(): Seat | null {
     if (!value || typeof value.memberId !== 'string') return null;
     const unlock = value.unlock && typeof value.unlock.salt === 'string' && typeof value.unlock.hash === 'string' && Number.isInteger(value.unlock.iterations)
       ? value.unlock : undefined;
-    return { memberId: value.memberId, lockedAt: Number(value.lockedAt) || Date.now(), unlock };
+    const serverUrl = typeof value.serverUrl === 'string' && value.serverUrl ? value.serverUrl : undefined;
+    const blockNetwork = typeof value.blockNetwork === 'boolean' ? value.blockNetwork : undefined;
+    return { memberId: value.memberId, lockedAt: Number(value.lockedAt) || Date.now(), unlock, blockNetwork, serverUrl };
   } catch { return null; }
 }
 function writeSeat(seat: Seat | null): void {
@@ -142,14 +144,23 @@ export function createExamSeat() {
     store.update((state) => ({ ...state, policy, finished, busy: false }));
   }
 
+  function currentServerUrl(seat: Seat | null): string | undefined {
+    const clientUrl = (session.client() as { serverUrl?: string } | null)?.serverUrl;
+    return typeof clientUrl === 'string' && clientUrl ? clientUrl : seat?.serverUrl;
+  }
+
   async function enforce(policy: ExamPolicy): Promise<void> {
     if (!examLocked(policy)) {
       await release(policy.memberState === 'removed' ? 'removed' : 'ended', policy);
       return;
     }
-    await examGuardApply(guardApps(policy), policy.blockAi, policy.memberState === 'paused');
     const seat = readSeat();
-    if (seat && policy.unlock && seat.unlock?.hash !== policy.unlock.hash) writeSeat({ ...seat, unlock: policy.unlock });
+    const serverUrl = currentServerUrl(seat);
+    const blockNet = policy.blockNetwork === true;
+    await examGuardApply(guardApps(policy), policy.blockAi, policy.memberState === 'paused', blockNet, serverUrl);
+    if (seat && (seat.unlock?.hash !== policy.unlock?.hash || seat.blockNetwork !== blockNet || (serverUrl && seat.serverUrl !== serverUrl))) {
+      writeSeat({ ...seat, unlock: policy.unlock ?? seat.unlock, blockNetwork: blockNet, serverUrl: serverUrl ?? seat.serverUrl });
+    }
     store.update((state) => ({ ...state, policy, finished: null }));
   }
 
@@ -162,7 +173,9 @@ export function createExamSeat() {
     try {
       const report = await examGuardReport();
       pending = [...pending, ...report.violations].slice(-MAX_PENDING);
-      if (!report.running) await examGuardApply(guardApps(current), current.blockAi, current.memberState === 'paused').catch(() => undefined);
+      if (!report.running) {
+        await examGuardApply(guardApps(current), current.blockAi, current.memberState === 'paused', current.blockNetwork === true, currentServerUrl(seat)).catch(() => undefined);
+      }
       let screenshot: string | undefined;
       if (!liveScreens(current) && Date.now() - lastShotAt >= current.screenSeconds * 1000) {
         screenshot = await examCaptureScreen(current.screenSeconds < 10).catch(() => undefined);
@@ -170,7 +183,9 @@ export function createExamSeat() {
       }
       if (!client) throw new Error('Sign in to keep reporting to the supervisor');
       const sending = pending;
-      const policy = await client.examHeartbeat(seat.memberId, { foregroundApp: report.foregroundApp ?? undefined, violations: sending, screenshot });
+      const heartbeat: ExamHeartbeat = { foregroundApp: report.foregroundApp ?? undefined, violations: sending, screenshot };
+      if (report.network) heartbeat.network = report.network;
+      const policy = await client.examHeartbeat(seat.memberId, heartbeat);
       pending = pending.slice(sending.length);
       store.update((state) => ({ ...state, lastSyncAt: Date.now(), error: null }));
       await enforce(policy);
@@ -201,7 +216,8 @@ export function createExamSeat() {
       try {
         const policy = await client.joinExam(code, deviceId, displayName);
         if (!examLocked(policy)) { await release('ended', policy); return; }
-        writeSeat({ memberId: policy.memberId, lockedAt: Date.now(), unlock: policy.unlock });
+        const serverUrl = (client as { serverUrl?: string }).serverUrl;
+        writeSeat({ memberId: policy.memberId, lockedAt: Date.now(), unlock: policy.unlock, blockNetwork: policy.blockNetwork === true, serverUrl });
         await enforce(policy);
         store.update((state) => ({ ...state, busy: false, lastSyncAt: Date.now() }));
         startLoop();
@@ -226,8 +242,8 @@ export function createExamSeat() {
         const status = (error as { status?: number }).status;
         if (status === 404 || status === 403) { await release(null, null); return; }
         // Unknown state while offline: keep the strictest lock until it answers.
-        const strict: ExamPolicy = { memberId: seat.memberId, roomId: '', title: '', supervisorName: '', roomState: 'open', memberState: 'paused', allowedApps: [], blockAi: true, heartbeatSeconds: 5, screenSeconds: 10 };
-        await examGuardApply([], true, false).catch(() => undefined);
+        const strict: ExamPolicy = { memberId: seat.memberId, roomId: '', title: '', supervisorName: '', roomState: 'open', memberState: 'paused', allowedApps: [], blockAi: true, blockNetwork: seat.blockNetwork === true, heartbeatSeconds: 5, screenSeconds: 10 };
+        await examGuardApply([], true, false, seat.blockNetwork === true, currentServerUrl(seat)).catch(() => undefined);
         store.update((state) => ({ ...state, policy: state.policy ?? strict, error: message(error, 'The supervisor could not be reached') }));
       }
       startLoop();

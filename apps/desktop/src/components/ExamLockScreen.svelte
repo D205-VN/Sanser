@@ -44,6 +44,7 @@
     <div class="card card-body rules">
       <div><span>{$t('Allowed apps')}</span><strong>{apps.length ? apps.join(', ') : $t('Sanser only')}</strong></div>
       <div><span>{$t('AI')}</span><strong>{policy.blockAi ? $t('Blocked') : $t('Not blocked')}</strong></div>
+      <div><span>{$t('Internet')}</span><strong>{policy.blockNetwork ? $t('Sanser only') : $t('Allowed')}</strong></div>
     </div>
     <p class="hint">{apps.length ? $t('Switch to an allowed app to work. Any other app is hidden and reported.') : $t('Wait for your supervisor to choose the exam app.')}</p>
   {/if}
@@ -68,7 +69,7 @@
   .exam-lock.paused { background: #3a1d12; }
   h1 { margin: 6px 0 0; font-size: 26px; }
   p { margin: 0; color: var(--muted); max-width: 520px; }
-  .rules { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; min-width: 360px; text-align: left; }
+  .rules { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 18px; min-width: 360px; text-align: left; }
   .rules div { display: flex; flex-direction: column; gap: 4px; }
   .rules span { color: var(--muted); font-size: 12px; }
   .hint { color: inherit; }

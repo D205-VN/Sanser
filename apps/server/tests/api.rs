@@ -3083,6 +3083,18 @@ async fn exam_rooms_lock_students_until_the_supervisor_ends_them() {
     let code = room["code"].as_str().expect("code").to_owned();
     assert_eq!(code.len(), 6);
     assert_eq!(room["blockAi"], true);
+    assert_eq!(room["blockNetwork"], false);
+
+    let (status, patched, _) = server
+        .request(
+            Method::PATCH,
+            &format!("/api/v2/exams/{room_id}"),
+            Some(json!({"blockNetwork": true})),
+            Some(&teacher),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{patched}");
+    assert_eq!(patched["blockNetwork"], true);
 
     // A wrong code and someone else's device are refused.
     let (status, _, _) = server
@@ -3112,6 +3124,7 @@ async fn exam_rooms_lock_students_until_the_supervisor_ends_them() {
     assert_eq!(policy["roomState"], "open");
     assert_eq!(policy["memberState"], "active");
     assert_eq!(policy["allowedApps"][0]["id"], "WINWORD.EXE");
+    assert_eq!(policy["blockNetwork"], true);
     assert_eq!(policy["supervisorName"], "Test User");
 
     // Only the student account can report for the seat.
@@ -3131,10 +3144,12 @@ async fn exam_rooms_lock_students_until_the_supervisor_ends_them() {
         .request(
             Method::POST,
             &path,
-            Some(heartbeat(
-                json!([{"kind": "ai-app", "detail": "ChatGPT"}]),
-                Some(jpeg.clone()),
-            )),
+            Some(json!({
+                "foregroundApp": "Microsoft Word",
+                "network": "firewall",
+                "violations": [{"kind": "ai-app", "detail": "ChatGPT"}],
+                "screenshot": jpeg.clone()
+            })),
             Some(&student),
         )
         .await;
@@ -3161,6 +3176,7 @@ async fn exam_rooms_lock_students_until_the_supervisor_ends_them() {
     assert_eq!(detail["members"][0]["displayName"], "Nguyễn An");
     assert_eq!(detail["members"][0]["online"], true);
     assert_eq!(detail["members"][0]["foregroundApp"], "Microsoft Word");
+    assert_eq!(detail["members"][0]["networkMode"], "firewall");
     assert_eq!(detail["members"][0]["violationCount"], 1);
     assert_eq!(detail["violations"][0]["kind"], "ai-app");
     // The student cannot read the supervisor view.

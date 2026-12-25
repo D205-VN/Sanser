@@ -4025,7 +4025,7 @@
       "application/json": {
        "schema": {
         "type": "object",
-        "description": "title, allowedApps [{id,name}], blockAi, hours (1-8)."
+        "description": "title, allowedApps [{id,name}], blockAi, blockNetwork, hours (1-8)."
        }
       }
      }
@@ -4112,7 +4112,7 @@
     "tags": [
      "Exams"
     ],
-    "summary": "Change the allowed apps or AI blocking",
+    "summary": "Change the allowed apps, AI blocking or internet blocking",
     "operationId": "patch_api_v2_exams_id",
     "parameters": [
      {
@@ -4188,7 +4188,7 @@
       "application/json": {
        "schema": {
         "type": "object",
-        "description": "allowedApps, blockAi (both optional)."
+        "description": "allowedApps, blockAi, blockNetwork (all optional)."
        }
       }
      }
@@ -4689,7 +4689,7 @@
       "application/json": {
        "schema": {
         "type": "object",
-        "description": "foregroundApp, violations [{kind,detail}], screenshot (base64 JPEG, at most 180 KB)."
+        "description": "foregroundApp, violations [{kind,detail}], screenshot (base64 JPEG, at most 180 KB), network (firewall, proxy or off)."
        }
       }
      }

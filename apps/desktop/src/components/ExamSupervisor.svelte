@@ -27,6 +27,7 @@
   let title = $state('');
   let hours = $state(2);
   let blockAi = $state(true);
+  let blockNetwork = $state(false);
   let allowed = $state<ExamApp[]>([]);
   let running = $state<ExamApp[]>([]);
   let manual = $state('');
@@ -121,7 +122,7 @@
     if (!client || !title.trim()) return;
     busy = true; error = null;
     try {
-      room = await client.createExamRoom(title.trim(), allowed, blockAi, hours);
+      room = await client.createExamRoom(title.trim(), allowed, blockAi, hours, blockNetwork);
       focused = null;
       screens = {};
       screensSince = 0;
@@ -172,12 +173,17 @@
     finally { busy = false; }
   }
 
-  async function saveApps(next: ExamApp[], nextBlockAi = room?.blockAi ?? blockAi): Promise<void> {
+  async function saveApps(
+    next: ExamApp[],
+    nextBlockAi = room?.blockAi ?? blockAi,
+    nextBlockNetwork = room?.blockNetwork ?? blockNetwork
+  ): Promise<void> {
     allowed = next;
     blockAi = nextBlockAi;
+    blockNetwork = nextBlockNetwork;
     const client = session.client();
     if (!client || !room || room.state !== 'open') return;
-    try { room = await client.updateExamRoom(room.id, { allowedApps: next, blockAi: nextBlockAi }); }
+    try { room = await client.updateExamRoom(room.id, { allowedApps: next, blockAi: nextBlockAi, blockNetwork: nextBlockNetwork }); }
     catch (cause) { fail(cause, 'Unable to change the allowed apps'); }
   }
 
@@ -212,11 +218,21 @@
     'left-app': tk('Switched to another app'),
     'ai-app': tk('AI app closed'),
     'ai-site': tk('AI website opened'),
+    'ai-cli': tk('AI terminal stopped'),
+    'ai-extension': tk('AI extension blocked'),
+    'network-changed': tk('Tried to bypass internet block'),
+    'network-failed': tk('Could not block internet'),
     'guard-failed': tk('Exam guard stopped'),
     'quit-attempt': tk('Tried to quit Sanser'),
     disconnected: tk('Lost connection'),
     'emergency-unlock': tk('Used the emergency code and left the exam')
   };
+  function networkLabel(member: ExamMember): string {
+    if (!room?.blockNetwork || !member.networkMode) return '';
+    if (member.networkMode === 'firewall') return $t('Firewall');
+    if (member.networkMode === 'proxy') return $t('Proxy');
+    return $t('Internet not blocked');
+  }
   let showUnlock = $state(false);
   function describe(violation: ExamViolation): string {
     if (violation.kind === 'disconnected') return $t('Lost connection for {seconds} s', { seconds: violation.detail });
@@ -246,7 +262,8 @@
     </div>
     <div class="room-rules">
       <span>{$t('Allowed apps')}: {room.allowedApps.length ? [...new Set(room.allowedApps.map((app) => app.name))].join(', ') : $t('Sanser only')}</span>
-      <span>{room.blockAi ? $t('AI apps and websites blocked') : $t('AI not blocked')}</span>
+      <span>{room.blockAi ? $t('AI apps, terminals and extensions blocked') : $t('AI not blocked')}</span>
+      <span>{room.blockNetwork ? $t('Student internet blocked') : $t('Internet allowed')}</span>
       <span>{$t('Ends by itself at {time}', { time: time(room.expiresAt) })}</span>
     </div>
     {#if room.unlockCode}
@@ -259,7 +276,7 @@
     {/if}
     <details class="room-settings">
       <summary>{$t('Change allowed apps')}</summary>
-      {@render appPicker(room.allowedApps, room.blockAi)}
+      {@render appPicker(room.allowedApps, room.blockAi, room.blockNetwork === true)}
     </details>
   </article>
 
@@ -271,7 +288,7 @@
         <button class="card student" class:offline={!member.online} class:paused={member.state === 'paused'} class:selected={focused === member.id} onclick={() => focus(member)}>
           {#if screens[member.id]}<img src={screens[member.id]?.src} alt={$t('Screen of {name}', { name: member.displayName })} />{:else}<div class="no-screen">{$t('No picture yet')}</div>{/if}
           <span class="student-line"><strong>{member.displayName}</strong>{#if member.violationCount > 0}<span class="badge" title={$t('Violations')}>{member.violationCount}</span>{/if}</span>
-          <small>{statusLabel(member)}{member.foregroundApp ? ` · ${member.foregroundApp}` : ''}</small>
+          <small>{statusLabel(member)}{networkLabel(member) ? ` · ${networkLabel(member)}` : ''}{member.foregroundApp ? ` · ${member.foregroundApp}` : ''}</small>
         </button>
       {/each}
     </div>
@@ -310,12 +327,12 @@
     <div class="field"><label for="exam-hours">{$t('Longest duration')}</label>
       <select id="exam-hours" class="select" bind:value={hours}>{#each [1, 2, 3, 4, 6, 8] as value (value)}<option value={value}>{$t('{count} hours', { count: value })}</option>{/each}</select>
     </div>
-    {@render appPicker(allowed, blockAi)}
+    {@render appPicker(allowed, blockAi, blockNetwork)}
     <div class="button-row"><button class="button primary" disabled={busy || !title.trim()}>{busy ? $t('Starting…') : $t('Start exam')}</button></div>
   </form>
 {/if}
 
-{#snippet appPicker(current: ExamApp[], aiBlocked: boolean)}
+{#snippet appPicker(current: ExamApp[], aiBlocked: boolean, networkBlocked: boolean)}
   <div class="stack app-picker">
     <div><strong>{$t('Allowed apps')}</strong><p class="card-subtitle">{$t('Students can use only these apps. With none, they see only Sanser.')}</p></div>
     <div class="presets">
@@ -340,7 +357,8 @@
       <input class="input" bind:value={manual} placeholder={$t('Or type an app: com.example.App or app.exe')} aria-label={$t('App identifier')} onkeydown={(event) => { if (event.key === 'Enter') { event.preventDefault(); addManual(); } }} />
       <button type="button" class="button" disabled={!manual.trim()} onclick={addManual}>{$t('Add')}</button>
     </div>
-    <Toggle checked={aiBlocked} label={$t('Block AI')} description={$t('Close ChatGPT, Claude, Gemini, Copilot and similar apps, and flag AI websites.')} onchange={(value) => void saveApps(current, value)} />
+    <Toggle checked={aiBlocked} label={$t('Block AI')} description={$t('Close ChatGPT, Claude, Gemini, Copilot, AI terminals and AI extensions, and flag AI websites.')} onchange={(value) => void saveApps(current, value, networkBlocked)} />
+    <Toggle checked={networkBlocked} label={$t('Block student internet')} description={$t('Cut internet access on student computers except for Sanser.')} onchange={(value) => void saveApps(current, aiBlocked, value)} />
   </div>
 {/snippet}
 

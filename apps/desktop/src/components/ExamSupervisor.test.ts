@@ -56,7 +56,7 @@ it('starts an exam with the chosen apps and shows the code, students and violati
   await fireEvent.click(screen.getByRole('button', { name: 'Start exam' }));
   expect(mocks.client.createExamRoom).toHaveBeenCalledWith('Toán 10A', [
     { id: 'com.microsoft.Word', name: 'Microsoft Word' }, { id: 'WINWORD.EXE', name: 'Microsoft Word' }
-  ], true, 2);
+  ], true, 2, false);
   expect(await screen.findByText('ABC 234')).toBeInTheDocument();
   expect(screen.getByText(/AI app closed · ChatGPT/)).toBeInTheDocument();
   expect(await screen.findByAltText('Screen of Nguyễn An')).toHaveAttribute('src', 'data:image/jpeg;base64,/9j/AAA=');
@@ -79,4 +79,28 @@ it('reopens the open exam and ends it after confirmation', async () => {
   await fireEvent.click(screen.getByRole('button', { name: 'Click again to end for everyone' }));
   expect(mocks.client.endExamRoom).toHaveBeenCalledWith('room-1');
   expect(await screen.findByText(/has ended/)).toBeInTheDocument();
+});
+
+it('creates an exam with internet blocking and shows AI CLI/extension violations', async () => {
+  const strictRoom: ExamRoomDetail = {
+    ...room,
+    blockNetwork: true,
+    members: [{ ...student, networkMode: 'firewall' }],
+    violations: [
+      { memberId: 'm1', displayName: 'Nguyễn An', kind: 'ai-cli', detail: 'claude', createdAt: 2 },
+      { memberId: 'm1', displayName: 'Nguyễn An', kind: 'ai-extension', detail: 'GitHub Copilot Chat', createdAt: 3 },
+      { memberId: 'm1', displayName: 'Nguyễn An', kind: 'network-changed', detail: 'Windows proxy', createdAt: 4 }
+    ]
+  };
+  mocks.client.createExamRoom.mockResolvedValue(strictRoom);
+  render(ExamSupervisor);
+  await fireEvent.input(screen.getByLabelText('Exam name'), { target: { value: 'Thi lập trình' } });
+  await fireEvent.click(screen.getByRole('switch', { name: 'Block student internet' }));
+  await fireEvent.click(screen.getByRole('button', { name: 'Start exam' }));
+  expect(mocks.client.createExamRoom).toHaveBeenCalledWith('Thi lập trình', [], true, 2, true);
+  expect(await screen.findByText('Student internet blocked')).toBeInTheDocument();
+  expect(screen.getByText(/Firewall/)).toBeInTheDocument();
+  expect(screen.getByText(/AI terminal stopped · claude/)).toBeInTheDocument();
+  expect(screen.getByText(/AI extension blocked · GitHub Copilot Chat/)).toBeInTheDocument();
+  expect(screen.getByText(/Tried to bypass internet block · Windows proxy/)).toBeInTheDocument();
 });

@@ -29,7 +29,8 @@
     <strong>{$t('During the exam')}</strong>
     <ul>
       <li>{$t('Only the apps your supervisor allows stay in front. Others are hidden at once.')}</li>
-      <li>{$t('AI apps such as ChatGPT are closed, and AI websites are reported.')}</li>
+      <li>{$t('AI apps, AI terminals and AI extension windows are closed, and AI websites are reported.')}</li>
+      <li>{$t('If your supervisor blocks internet, only Sanser stays connected until the exam ends.')}</li>
       <li>{$t('Your supervisor sees your screen every few seconds and can pause this computer.')}</li>
       <li>{$t('Sanser cannot be closed until the supervisor ends the exam.')}</li>
     </ul>

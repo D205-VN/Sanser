@@ -699,15 +699,15 @@ export class ApiClient {
     return this.request<ExamRoom[]>('/api/v2/exams');
   }
 
-  async createExamRoom(title: string, allowedApps: ExamApp[], blockAi: boolean, hours: number): Promise<ExamRoomDetail> {
-    return this.request<ExamRoomDetail>('/api/v2/exams', { method: 'POST', body: { title, allowedApps, blockAi, hours } });
+  async createExamRoom(title: string, allowedApps: ExamApp[], blockAi: boolean, hours: number, blockNetwork = false): Promise<ExamRoomDetail> {
+    return this.request<ExamRoomDetail>('/api/v2/exams', { method: 'POST', body: { title, allowedApps, blockAi, blockNetwork, hours } });
   }
 
   async examRoom(id: string): Promise<ExamRoomDetail> {
     return this.request<ExamRoomDetail>(`/api/v2/exams/${encodeURIComponent(id)}`);
   }
 
-  async updateExamRoom(id: string, changes: { allowedApps?: ExamApp[]; blockAi?: boolean }): Promise<ExamRoomDetail> {
+  async updateExamRoom(id: string, changes: { allowedApps?: ExamApp[]; blockAi?: boolean; blockNetwork?: boolean }): Promise<ExamRoomDetail> {
     return this.request<ExamRoomDetail>(`/api/v2/exams/${encodeURIComponent(id)}`, { method: 'PATCH', body: changes });
   }
 

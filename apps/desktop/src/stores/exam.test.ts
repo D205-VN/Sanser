@@ -7,7 +7,7 @@ const mocks = vi.hoisted(() => ({
   report: vi.fn(),
   stop: vi.fn(),
   capture: vi.fn(),
-  client: { joinExam: vi.fn(), examHeartbeat: vi.fn(), examPolicy: vi.fn(), unlockExam: vi.fn(), examScreen: vi.fn() }
+  client: { serverUrl: 'https://api.sanser.app', joinExam: vi.fn(), examHeartbeat: vi.fn(), examPolicy: vi.fn(), unlockExam: vi.fn(), examScreen: vi.fn() }
 }));
 vi.mock('../lib/platform', () => ({
   examGuardApply: mocks.apply,
@@ -39,7 +39,7 @@ it('locks on join, reports what the guard saw and follows a pause', async () => 
   const seat = createExamSeat();
   mocks.client.joinExam.mockResolvedValue(policy());
   await seat.join('ABC234', 'An', 'device-1');
-  expect(mocks.apply).toHaveBeenLastCalledWith(['WINWORD.EXE'], true, false);
+  expect(mocks.apply).toHaveBeenLastCalledWith(['WINWORD.EXE'], true, false, false, 'https://api.sanser.app');
   expect(seat.active()).toBe(true);
 
   mocks.client.examHeartbeat.mockResolvedValue(policy({ memberState: 'paused' }));
@@ -48,7 +48,7 @@ it('locks on join, reports what the guard saw and follows a pause', async () => 
     foregroundApp: 'Word', violations: [{ kind: 'left-app', detail: 'Safari' }], screenshot: '/9j/AAA='
   });
   // Paused: nothing but Sanser, which covers the screen.
-  expect(mocks.apply).toHaveBeenLastCalledWith([], true, true);
+  expect(mocks.apply).toHaveBeenLastCalledWith([], true, true, false, 'https://api.sanser.app');
 });
 
 it('keeps violations while offline and unlocks when the exam ends', async () => {
@@ -75,7 +75,7 @@ it('locks again after a restart and stays strict while the server is unreachable
   mocks.client.examPolicy.mockRejectedValue(Object.assign(new Error('offline'), { status: 0 }));
   mocks.client.examHeartbeat.mockRejectedValue(new Error('offline'));
   await seat.resume();
-  expect(mocks.apply).toHaveBeenCalledWith([], true, false);
+  expect(mocks.apply).toHaveBeenCalledWith([], true, false, false, 'https://api.sanser.app');
   expect(get(seat).policy?.roomState).toBe('open');
 
   const removed = createExamSeat();
@@ -152,4 +152,34 @@ it('without the server the stored hash decides, even after a restart', async () 
   expect(await seat.unlock('AB3K 9MZQ')).toBe(true);
   expect(get(seat).finished).toBe('unlocked');
   expect(seat.active()).toBe(false);
+});
+
+it('enforces internet blocking and reports AI terminal, AI extension and network state', async () => {
+  const seat = createExamSeat();
+  mocks.client.joinExam.mockResolvedValue(policy({ blockNetwork: true }));
+  mocks.report.mockResolvedValue({
+    running: true,
+    foregroundApp: 'Code',
+    network: 'firewall',
+    violations: [
+      { kind: 'ai-cli', detail: 'node: @anthropic-ai/claude-code' },
+      { kind: 'ai-extension', detail: 'Code: GitHub Copilot Chat' },
+      { kind: 'network-changed', detail: 'Windows proxy' }
+    ]
+  });
+  await seat.join('ABC234', 'An', 'device-1');
+  expect(mocks.apply).toHaveBeenLastCalledWith(['WINWORD.EXE'], true, false, true, 'https://api.sanser.app');
+
+  mocks.client.examHeartbeat.mockResolvedValue(policy({ blockNetwork: true }));
+  await vi.advanceTimersByTimeAsync(600);
+  expect(mocks.client.examHeartbeat).toHaveBeenCalledWith('member-1', {
+    foregroundApp: 'Code',
+    network: 'firewall',
+    screenshot: '/9j/AAA=',
+    violations: [
+      { kind: 'ai-cli', detail: 'node: @anthropic-ai/claude-code' },
+      { kind: 'ai-extension', detail: 'Code: GitHub Copilot Chat' },
+      { kind: 'network-changed', detail: 'Windows proxy' }
+    ]
+  });
 });

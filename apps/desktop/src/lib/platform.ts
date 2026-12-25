@@ -231,17 +231,27 @@ export async function wakeOnLanInterfaces(): Promise<WakeInterface[]> {
 
 /** Regular apps running on this computer, for the blocked-apps picker. */
 /** Exam mode: keep only these apps in front (macOS bundle ids or Windows file names). */
-export async function examGuardApply(allowedApps: string[], blockAi: boolean, paused: boolean): Promise<void> {
+export async function examGuardApply(
+  allowedApps: string[],
+  blockAi: boolean,
+  paused: boolean,
+  blockNetwork = false,
+  serverUrl?: string
+): Promise<void> {
   if (!isTauriRuntime()) throw new Error('Exam mode requires the Sanser desktop app');
-  await invoke('exam_guard_apply', { settings: { allowedApps, blockAi, paused } });
+  await invoke('exam_guard_apply', { settings: { allowedApps, blockAi, blockNetwork, serverUrl, paused } });
 }
 export interface ExamGuardReport {
   running: boolean;
   foregroundApp: string | null;
-  violations: { kind: 'left-app' | 'ai-app' | 'ai-site' | 'guard-failed'; detail: string }[];
+  network?: 'firewall' | 'proxy' | 'off' | null;
+  violations: {
+    kind: 'left-app' | 'ai-app' | 'ai-site' | 'ai-cli' | 'ai-extension' | 'network-changed' | 'network-failed' | 'guard-failed';
+    detail: string;
+  }[];
 }
 export async function examGuardReport(): Promise<ExamGuardReport> {
-  if (!isTauriRuntime()) return { running: false, foregroundApp: null, violations: [] };
+  if (!isTauriRuntime()) return { running: false, foregroundApp: null, network: null, violations: [] };
   return invoke<ExamGuardReport>('exam_guard_report');
 }
 export async function examGuardStop(): Promise<void> {

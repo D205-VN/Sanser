@@ -7,7 +7,7 @@ Sanser account and computer with a 6-character code.
 
 - **Start an exam**: name, longest duration (1–8 h, then the room ends by
   itself), allowed apps (presets carry both the macOS bundle id and the Windows
-  `.exe`, or add any app), and **Block AI**.
+  `.exe`, or add any app), **Block AI**, and **Block student internet**.
 - The room shows the code, a grid of student screens (refreshed every second,
   each picture arriving only when that screen changed), the app each student
   has in front, a violation count and a violation feed.
@@ -31,10 +31,26 @@ While the room is open and the student is not removed:
   the allowed app is brought back, and a `left-app` violation is reported.
   Windows taskbar/Start clicks are undone silently.
 - With Block AI, AI apps (ChatGPT, Claude, Gemini, Copilot, Perplexity,
-  DeepSeek, Grok, LM Studio, Ollama, Cursor…) are force-closed (`ai-app`), and
-  window titles of AI websites are reported (`ai-site`) while Sanser jumps in
-  front. On macOS reading window titles needs Screen Recording permission,
-  which screenshots need anyway.
+  DeepSeek, Grok, LM Studio, Ollama, Cursor, Windsurf, Trae, Kiro…) are
+  force-closed (`ai-app`); AI command-line tools and terminals running AI
+  (Claude Code, Codex, Gemini CLI, Aider, Ollama, OpenCode, `gh copilot`, etc.)
+  are terminated and their unauthorized terminal windows closed (`ai-cli`);
+  dedicated AI extension language servers and browser/IDE AI extension windows
+  (GitHub Copilot, Cline, Roo Code, Codeium, Tabnine, Cody, Monica, Sider,
+  `chrome-extension://` popups…) are closed (`ai-extension`) without crashing
+  an allowed IDE or browser; and window titles of AI websites are reported
+  (`ai-site`) while Sanser jumps in front. On macOS reading window titles needs
+  Screen Recording permission, which screenshots need anyway.
+- With Block student internet (Windows), Sanser saves the user's proxy settings
+  and routes outbound traffic to a closed local port while keeping `<local>`,
+  `localhost` and the Sanser server hostname on the bypass list (`proxy`). If
+  administrator permission is available, an elevated firewall watchdog also
+  installs a temporary outbound Windows Firewall rule (`Sanser exam - block internet`)
+  that blocks every public IP range except the Sanser server and active DNS
+  resolvers (`firewall`). Undoing the proxy during the exam re-applies it and
+  reports `network-changed`. Ending the exam, removing the student, emergency
+  unlock, or Sanser exiting/crashing removes the firewall rule and restores the
+  saved proxy automatically.
 - Sanser replaces its whole window with the exam screen, leaves any remote
   session, takes Host offline, and refuses to quit (Cmd+Q, Dock, tray, window
   close) and to sign out. The seat is stored locally, so after a crash or
